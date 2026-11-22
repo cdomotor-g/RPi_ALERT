@@ -33,3 +33,30 @@ test('a tag that is not a version is no release, so nothing is installed', () =>
     assert.match(out, /No published release found/, tag);
   }
 });
+
+// bash defines a function only when it reaches the definition, so a call
+// above it fails with "command not found" — inside `x || { … }` that is the
+// refusal branch, and every automatic update would stop there. Every call the
+// script makes outside a function body must come after the definition.
+test('every function is defined before the script first calls it', () => {
+  const lines = fs.readFileSync(SCRIPT, 'utf8').split('\n');
+  const DEF = /^([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{/;
+  const names = lines.map(l => (DEF.exec(l) || [])[1]).filter(Boolean);
+  const defined = new Set();
+  let depth = 0;
+  lines.forEach((line, i) => {
+    const code = line.replace(/^\s*#.*$/, '');
+    const def = DEF.exec(code);
+    if (def) {
+      defined.add(def[1]);
+      if (!/\}\s*$/.test(code.trim())) depth++;
+      return;
+    }
+    if (depth > 0) { if (/^\}/.test(code)) depth--; return; }
+    for (const n of names) {
+      if (!defined.has(n) && new RegExp(`(^|[\\s;|&!({'"$])${n}(\\s|;|$|\\))`).test(code)) {
+        assert.fail(`line ${i + 1} calls ${n}() before it is defined: ${line.trim()}`);
+      }
+    }
+  });
+});

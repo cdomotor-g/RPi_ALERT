@@ -47,6 +47,9 @@ newer() {
 }
 # A version as releases are numbered: 0.23.1, or 0.24.0-rc.1.
 is_version() { printf '%s' "$1" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?'; }
+# A release tag is "v" + a version; anything else (a branch, for --ref) is the
+# unsigned testing path.
+is_release() { case "$1" in v*) is_version "${1#v}" ;; *) return 1 ;; esac; }
 # The latest release's version: GitHub's API, tried again on a timeout or a
 # 5xx, and if it still does not answer (it also allows only 60 calls an hour
 # from one address) the releases page's redirect to the latest tag. One failed
@@ -106,9 +109,6 @@ PREFIX=/opt/rpi-alert
 PUBKEY=${RPI_ALERT_RELEASE_PUBKEY:-$PREFIX/os/release-signing-key.pem}
 VERIFY=${RPI_ALERT_VERIFY:-$PREFIX/libexec/verify-release.js}
 
-# A release tag is "v" + a version; anything else (a branch, for --ref) is the
-# unsigned testing path.
-is_release() { case "$1" in v*) is_version "${1#v}" ;; *) return 1 ;; esac; }
 # A real signing key is pinned (not the shipped placeholder)?
 signing_configured() { grep -q 'BEGIN PUBLIC KEY' "$PUBKEY" 2>/dev/null; }
 
