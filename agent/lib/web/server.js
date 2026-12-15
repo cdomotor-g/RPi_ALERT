@@ -559,6 +559,12 @@ class WebServer {
       return this.json(res, 200, { readings: a.recent.slice(0, n), bursts: a.bursts.filter(b => b.t >= since) });
     }
     if (p === '/api/history' && req.method === 'GET') return this.json(res, 200, a.history.get(url.searchParams.get('since')));
+    // The stations heard (lib/heard.js): the board, and one station's week.
+    if (p === '/api/heard' && req.method === 'GET') return this.json(res, 200, a.heard ? a.heard.list() : { stations: [], expected: [] });
+    if (p === '/api/heard/station' && req.method === 'GET') {
+      const st = a.heard ? a.heard.station(url.searchParams.get('key')) : null;
+      return st ? this.json(res, 200, st) : this.json(res, 404, { error: 'not heard this week' });
+    }
     if (p === '/api/events') return this.sse(req, res, authed);
     if (p === '/api/stations/search') return this.json(res, 200, { stations: a.stations.search(url.searchParams.get('q'), 12), register: a.stations.status() });
 

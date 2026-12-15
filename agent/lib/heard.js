@@ -1,0 +1,281 @@
+'use strict';
+// The stations this Pi hears, for the Overview's station board: each one's
+// last reading, how many a day, its signal hour by hour across the last week,
+// the way it reached this Pi (straight, or through a repeater), and the
+// stations near enough to expect that have gone quiet.
+//
+// Kept in memory and written to the data directory every ten minutes (and on
+// the way down), as lib/history.js keeps the graphs: a restart does not
+// forget who has been heard.
+//
+// The way a reading came is read off the frequency it was heard on and
+// Flood-Net's register of repeaters (lib/stations.js): the register lists
+// what each repeater and base sends and listens on, never a field station's
+// own frequency. So "straight" or "through Mt Carrow" is worked out, and
+// where two repeaters send on the same frequency it is marked as a guess.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { km, NEAR_KM } = require('./stations');
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const KEEP_MS = 7 * DAY;
+const SAVE_EVERY_MS = 10 * 60 * 1000;
+const QUIET_MIN_MS = 2 * HOUR;       // never "quiet" sooner than this
+const QUIET_TIMES = 3;               // …nor before three of its usual gaps
+const FREQ_TOL_HZ = 3000;
+
+const hourOf = (t) => Math.floor(t / HOUR) * HOUR;
+const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
+
+// How a reading reached this Pi, from the frequency it was heard on.
+// index: lib/stations.js's built index; si: the station's place in it (or -1).
+// → { how: 'direct' | 'via' | 'maybe' | 'unknown', via: [names], guess }
+function pathOf(index, si, freqMhz, near) {
+  if (!index || !Array.isArray(index.freqs) || !Number.isFinite(freqMhz)) return { how: 'unknown', via: [] };
+  const hz = Math.round(freqMhz * 1e6);
+  let best = null;
+  for (const f of index.freqs) if (Math.abs(f[0] - hz) <= FREQ_TOL_HZ && (!best || Math.abs(f[0] - hz) < Math.abs(best[0] - hz))) best = f;
+  if (!best) return { how: 'unknown', via: [] };
+  const [, tx, rx] = best;
+  if (si >= 0 && tx.includes(si)) return { how: 'direct', via: [] };
+  const st = index.stations || [];
+  const dist = (i) => {
+    const s = st[i];
+    return near && s && s.lat != null && s.lon != null ? km(near.lat, near.lon, s.lat, s.lon) : 1e9;
+  };
+  const others = tx.filter(i => i !== si).sort((a, b) => dist(a) - dist(b));
+  if (!others.length) return { how: 'direct', via: [] };
+  const names = others.slice(0, 3).map(i => (st[i] && st[i].name) || String(i));
+  // A repeater that listens and sends on the one frequency: the station could
+  // be heard straight, or through it — no way to tell from the frequency alone.
+  if (others.every(i => rx.includes(i))) return { how: 'maybe', via: names, guess: others.length > 1 };
+  return { how: 'via', via: names, guess: others.length > 1 };
+}
+
+// A path as a few words: the key it is counted under.
+function pathLabel(p) {
+  if (p.how === 'direct') return 'direct';
+  if (p.how === 'unknown') return 'unknown';
+  if (p.how === 'alert2') return 'alert2:' + p.via.join('>');
+  return p.how + ':' + p.via[0] + (p.guess ? '?' : '');
+}
+
+class Heard {
+  constructor(agent, opts) {
+    opts = opts || {};
+    this.agent = agent;
+    this.log = agent.log && agent.log.child ? agent.log.child('heard') : agent.log;
+    this.file = path.join(agent.dataDir, 'heard.json');
+    this.now = opts.now || (() => Date.now());
+    this.map = new Map();     // key → station record (below)
+    this.timers = [];
+    this.onReading = (r) => this.add(r);
+    this.onCopy = (c) => this.copy(c);
+  }
+
+  load() {
+    try {
+      const j = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const since = this.now() - KEEP_MS;
+      for (const rec of Array.isArray(j.stations) ? j.stations : []) {
+        if (!rec || typeof rec.key !== 'string' || !(rec.last >= since)) continue;
+        rec.hours = (rec.hours || []).filter(h => Array.isArray(h) && h[0] >= hourOf(since));
+        this.map.set(rec.key, rec);
+      }
+    } catch (_) {}
+    return this;
+  }
+
+  start() {
+    this.agent.on('reading', this.onReading);
+    this.agent.on('copy', this.onCopy);
+    this.timers.push(setInterval(() => this.save(), SAVE_EVERY_MS));
+    return this;
+  }
+
+  stop() {
+    this.timers.forEach(clearInterval);
+    this.timers = [];
+    this.agent.off('reading', this.onReading);
+    this.agent.off('copy', this.onCopy);
+    this.save();
+  }
+
+  save() {
+    this.trim();
+    try {
+      const tmp = this.file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: this.now(), stations: [...this.map.values()] }));
+      fs.renameSync(tmp, this.file);
+    } catch (e) { if (this.log) this.log.warn('could not save the stations heard: ' + e.message); }
+  }
+
+  trim() {
+    const since = this.now() - KEEP_MS;
+    for (const [k, rec] of this.map) {
+      if (!(rec.last >= since)) { this.map.delete(k); continue; }
+      while (rec.hours.length && rec.hours[0][0] < hourOf(since)) rec.hours.shift();
+    }
+  }
+
+  index() { return this.agent.stations && this.agent.stations.index ? this.agent.stations.index : null; }
+  near() {
+    const loc = this.agent.location ? this.agent.location() : null;
+    return loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon) ? loc : null;
+  }
+  // A station's place in the index, by its id.
+  placeOf(id) {
+    const ix = this.index();
+    if (!ix || id == null) return -1;
+    if (!this.places || this.places.ix !== ix) {
+      this.places = { ix, by: new Map() };
+      (ix.stations || []).forEach((s, i) => this.places.by.set(s.id, i));
+    }
+    const i = this.places.by.get(id);
+    return i == null ? -1 : i;
+  }
+
+  static keyOf(r) { return r.station && r.station.id != null ? 'st:' + r.station.id : 'aid:' + r.alert_id; }
+
+  // One reading, from the agent's 'reading' event.
+  add(r) {
+    if (!r || r.alert_id == null) return;
+    const t = this.now(), key = Heard.keyOf(r);
+    let rec = this.map.get(key);
+    if (!rec) {
+      rec = { key, id: r.station ? r.station.id : null, name: r.station ? r.station.name : null, km: null, aids: [], kinds: [],
+        first: t, last: t, count: 0, copies: 0, lastEng: null, lastKind: null, lastSnr: null, shared: 0,
+        receivers: {}, freqs: {}, paths: {}, hours: [] };
+      this.map.set(key, rec);
+    }
+    if (r.station) { rec.name = r.station.name || rec.name; if (r.station.km != null) rec.km = r.station.km; }
+    if (!rec.aids.includes(String(r.alert_id))) rec.aids.push(String(r.alert_id));
+    if (r.kind && !rec.kinds.includes(r.kind)) rec.kinds.push(r.kind);
+    rec.last = t; rec.count++;
+    rec.lastEng = r.eng != null ? String(r.eng) : null; rec.lastKind = r.kind || null;
+    rec.lastSnr = r1(r.snr_db);
+    rec.shared = r.shared || 0;
+    rec.protocol = r.protocol || rec.protocol || null;
+    if (r.receiver) rec.receivers[r.receiver] = (rec.receivers[r.receiver] || 0) + 1;
+    const f = Number(r.freq_mhz);
+    if (Number.isFinite(f)) rec.freqs[f.toFixed(4)] = (rec.freqs[f.toFixed(4)] || 0) + 1;
+    const p = Array.isArray(r.path) && r.path.length ? { how: 'alert2', via: r.path.map(String) }
+      : pathOf(this.index(), this.placeOf(rec.id), f, this.near());
+    const label = pathLabel(p);
+    rec.paths[label] = (rec.paths[label] || 0) + 1;
+    // This hour's count and signal.
+    const h0 = hourOf(t);
+    let h = rec.hours[rec.hours.length - 1];
+    if (!h || h[0] !== h0) { h = [h0, 0, 0, 0, null, null]; rec.hours.push(h); }
+    h[1]++;
+    const snr = Number(r.snr_db);
+    if (r.snr_db != null && Number.isFinite(snr)) {
+      h[2] = r1(h[2] + snr); h[3]++;
+      h[4] = h[4] == null ? snr : Math.min(h[4], snr);
+      h[5] = h[5] == null ? snr : Math.max(h[5], snr);
+    }
+  }
+
+  // A repeater's copy of a reading already heard: counted on its station.
+  copy(c) {
+    if (!c || c.alert_id == null) return;
+    const cands = this.agent.stations ? this.agent.stations.lookup(c.alert_id, this.near()) : [];
+    const key = cands[0] ? 'st:' + cands[0].id : 'aid:' + c.alert_id;
+    const rec = this.map.get(key);
+    if (rec) rec.copies++;
+  }
+
+  // Whether a station has gone quiet: silent for three of its usual gaps, and two hours at least.
+  static quiet(rec, now) {
+    const span = rec.last - rec.first, gap = rec.count > 1 ? span / (rec.count - 1) : null;
+    const quietMs = Math.max(QUIET_MIN_MS, gap != null ? gap * QUIET_TIMES : DAY);
+    return now - rec.last > quietMs ? { quiet: true, gapMs: gap } : { quiet: false, gapMs: gap };
+  }
+
+  // The board: every station heard in the last week, the most recent first.
+  // → { now, stations: [{ key, name, aids, kind, km, last, day (count in 24 h), week,
+  //      lastEng, lastSnr, spark: [[hourT, n, meanSnr]] (24), quiet, gapMs, paths, copies, shared }],
+  //    expected: [{ name, km, last|null, why }], note }
+  list() {
+    this.trim();
+    const now = this.now(), dayAgo = now - DAY, h24 = hourOf(now) - 23 * HOUR;
+    const out = [];
+    for (const rec of this.map.values()) {
+      const byH = new Map(rec.hours.map(h => [h[0], h]));
+      const spark = [];
+      for (let t = h24; t <= hourOf(now); t += HOUR) {
+        const h = byH.get(t);
+        spark.push([t, h ? h[1] : 0, h && h[3] ? r1(h[2] / h[3]) : null]);
+      }
+      const day = rec.hours.filter(h => h[0] >= hourOf(dayAgo)).reduce((a, h) => a + h[1], 0);
+      const week = rec.hours.reduce((a, h) => a + h[1], 0);
+      const q = Heard.quiet(rec, now);
+      const paths = Object.entries(rec.paths).sort((a, b) => b[1] - a[1]).map(([label, n]) => Object.assign(parseLabel(label), { n }));
+      out.push({ key: rec.key, id: rec.id, name: rec.name, aids: rec.aids.slice(0, 6), kind: rec.lastKind || rec.kinds[0] || null, km: rec.km,
+        protocol: rec.protocol || null, first: rec.first, last: rec.last, day, week, lastEng: rec.lastEng, lastSnr: rec.lastSnr, spark,
+        quiet: q.quiet, gapMs: q.gapMs != null ? Math.round(q.gapMs) : null, paths: paths.slice(0, 4), copies: rec.copies, shared: rec.shared,
+        receivers: Object.keys(rec.receivers) });
+    }
+    out.sort((a, b) => b.last - a.last);
+    return { now, stations: out, expected: this.expected(now), near: !!this.near() };
+  }
+
+  // Stations to expect that are not being heard: those heard this week and
+  // silent for a day, then the repeaters within NEAR_KM sending on a frequency
+  // this Pi listens to that it has never heard.
+  expected(now) {
+    now = now || this.now();
+    const out = [];
+    for (const rec of this.map.values()) {
+      if (now - rec.last >= DAY) out.push({ key: rec.key, name: rec.name || ('address ' + rec.aids[0]), km: rec.km, last: rec.last, why: 'silent' });
+    }
+    const ix = this.index(), here = this.near(), listening = this.listening();
+    if (ix && here && listening.length) {
+      const heardIds = new Set([...this.map.values()].map(r => r.id).filter(x => x != null));
+      const seen = new Set();
+      for (const [hz, tx] of ix.freqs || []) {
+        if (!listening.some(l => Math.abs(l - hz) <= FREQ_TOL_HZ)) continue;
+        for (const i of tx) {
+          const s = ix.stations[i];
+          if (!s || seen.has(i) || heardIds.has(s.id) || s.lat == null || s.lon == null) continue;
+          const d = km(here.lat, here.lon, s.lat, s.lon);
+          if (d > NEAR_KM) continue;
+          seen.add(i);
+          out.push({ key: 'st:' + s.id, name: s.name || String(s.id), km: Math.round(d * 10) / 10, last: null, why: 'never', mhz: hz / 1e6 });
+        }
+      }
+    }
+    return out.sort((a, b) => (a.why === b.why ? 0 : a.why === 'silent' ? -1 : 1) || (a.km ?? 1e9) - (b.km ?? 1e9)).slice(0, 40);
+  }
+
+  // The frequencies this Pi's receivers listen on, in Hz.
+  listening() {
+    const out = [];
+    const d = this.agent.devices;
+    if (!d || typeof d.status !== 'function') return out;
+    let st = null;
+    try { st = d.status(); } catch (_) { return out; }
+    for (const s of (st && st.sdrs) || []) for (const ch of s.channels || []) if (Number.isFinite(ch.freqHz)) out.push(ch.freqHz);
+    for (const p of (st && st.ports) || []) if (Number.isFinite(Number(p.freq_mhz))) out.push(Math.round(Number(p.freq_mhz) * 1e6));
+    return out;
+  }
+
+  // One station's week, an hour at a time: [[hourT, n, meanSnr, minSnr, maxSnr]].
+  station(key) {
+    const rec = this.map.get(String(key || ''));
+    if (!rec) return null;
+    return { key: rec.key, name: rec.name, aids: rec.aids, km: rec.km, hours: rec.hours.map(h => [h[0], h[1], h[3] ? r1(h[2] / h[3]) : null, h[4], h[5]]) };
+  }
+}
+
+function parseLabel(label) {
+  if (label === 'direct' || label === 'unknown') return { how: label, via: [] };
+  const i = label.indexOf(':'), how = label.slice(0, i), rest = label.slice(i + 1);
+  if (how === 'alert2') return { how, via: rest.split('>') };
+  const guess = rest.endsWith('?');
+  return { how, via: [guess ? rest.slice(0, -1) : rest], guess };
+}
+
+module.exports = { Heard, pathOf, pathLabel, parseLabel, KEEP_MS };

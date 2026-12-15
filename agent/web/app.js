@@ -288,7 +288,7 @@ function renderStats() {
   const rx = receivers().filter(d => d.kind !== 'gps');
   const stats = [
     ['Readings heard', s.counts.readings], ['ALERT', s.counts.alert || 0], ['ALERT2', s.counts.alert2 || 0],
-    ['Stored in Flood-Net', m.accepted], ['Waiting to send', m.queued + m.waitingForClock],
+    ['Stored in Flood-Net', m.accepted],
     ['Receivers receiving', rx.filter(d => d.state === 'running').length + ' / ' + rx.length],
   ];
   $('#stats').innerHTML = stats.map(([k, v]) => '<div class="stat"><div class="v">' + esc(v) + '</div><div class="k">' + esc(k) + '</div></div>').join('');
@@ -507,7 +507,7 @@ function renderCharts(now) {
 
 function drawCharts() {
   $$('[data-win]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.win === S.win)));
-  if (S.tab === 'dash') { drawRadio(); renderRxList(); renderPi(); renderLastBursts(); }
+  if (S.tab === 'dash') { drawRadio(); renderRxList(); renderPi(); renderLastBursts(); if (typeof renderOverviewExtras === 'function') renderOverviewExtras(); }
   if (S.tab === 'bursts') { renderBursts(); renderBurstRows(); }
 }
 
@@ -1109,7 +1109,7 @@ function collectSpectra() {
   if (!sticks.length) return;
   const lo = Math.min(...sticks.map(s => s.lo)), hi = Math.max(...sticks.map(s => s.hi));
   const sig = sticks.map(s => s.d.key + ':' + s.sp.centerHz + ':' + s.sp.rate).join('|');
-  if (sig !== R.sig) Object.assign(R, { sig, rows: [], times: [], span: [lo, hi], last: '', burstT: Date.now() - 2000 });
+  if (sig !== R.sig) Object.assign(R, { sig, rows: [], times: [], marks: [], span: [lo, hi], last: '', burstT: Date.now() - 2000 });
   const fp = sticks.map(s => s.sp.db.slice(0, 6).join(',') + s.sp.db[s.sp.db.length >> 1]).join('|');
   if (fp === R.last) return;
   R.last = fp;
@@ -1128,19 +1128,25 @@ function collectSpectra() {
     if (v > top) top = v;
   }
   // The bursts since the last row, on their channels.
-  const chanHz = new Map();
+  const chanHz = new Map(), rowT = Date.now();
   for (const st of sticks) for (const ch of st.d.channels || []) chanHz.set(ch.key, ch.freqHz);
+  if (!R.marks) R.marks = [];
   for (const b of S.bursts) {
     if (b.t <= R.burstT) break;
     const hz = chanHz.get(b.key), snr = b.peakDb != null && b.nfDb != null ? b.peakDb - b.nfDb : null;
-    if (hz == null || snr == null) continue;
+    if (hz == null) continue;
+    // Where it landed, for the station's name beside it (web/board.js).
+    R.marks.unshift({ t: rowT, hz, b });
+    if (snr == null) continue;
     const c0 = Math.floor((hz - 5000 - lo) / (hi - lo) * WF_COLS), c1 = Math.ceil((hz + 5000 - lo) / (hi - lo) * WF_COLS);
     for (let i = Math.max(0, c0); i <= Math.min(WF_COLS - 1, c1); i++) if (!(row[i] >= snr)) row[i] = snr;
     if (snr > top) top = snr;
   }
   if (S.bursts.length) R.burstT = Math.max(R.burstT, S.bursts[0].t);
-  R.rows.unshift(row); R.times.unshift(Date.now());
+  R.rows.unshift(row); R.times.unshift(rowT);
   if (R.rows.length > WF_ROWS) { R.rows.length = WF_ROWS; R.times.length = WF_ROWS; }
+  const oldest = R.times[R.times.length - 1];
+  while (R.marks.length && R.marks[R.marks.length - 1].t < oldest) R.marks.pop();
   R.hi = R.rows.length > 1 ? R.hi * 0.85 + Math.min(60, top) * 0.15 : Math.min(60, top);
 }
 
@@ -1171,7 +1177,7 @@ function drawRadio() {
   $('#radio-note').textContent = '— every stick\'s slice; dB over each stick\'s own noise floor';
   const span = Math.round((R.times[0] - R.times[R.times.length - 1]) / 1000), edges = edgeSpans(sticks, R.span[0], R.span[1]);
   $('#radio-foot').textContent = 'Spectrum: a look every 2 s. Waterfall: ' + (span >= 60 ? 'the last ' + Math.round(span / 60) + ' min' : 'filling in')
-    + ' while this page is open, newest at the top, every burst marked on its channel. Point at either for the frequency, the level and the channel.'
+    + ' while this page is open, newest at the top, every burst marked on its channel and named by the station it read. Point at either for the frequency, the level and the channel.'
     + (edges.length ? ' Hatched: the edge of a stick\'s window, where a signal just beyond it folds back in — not a station of its own.' : '');
   drawSpec($('#spec-c'), sticks, R, edges);
   const wc = $('#wf-c'), hv = S.hover && S.hover.key === 'radio' ? S.hover : null;
@@ -1189,6 +1195,7 @@ function drawRadio() {
       g.fillStyle = Charts.alpha(c.st.color, 0.95);
       g.fillRect(Math.round((c.hz - R.span[0]) * k) - dpr, 0, 2 * dpr, 7 * dpr);
     }
+    if (typeof drawWfLabels === 'function') drawWfLabels(wc);
   }
   wireRadioHover();
 }
@@ -1290,6 +1297,7 @@ function wireRadioHover() {
       const v = R.rows[row][Math.min(WF_COLS - 1, Math.floor(fx * WF_COLS))];
       lines[0] += v === v ? ' · ' + v.toFixed(1) + ' dB over the floor' : ' · no stick hears it';
       lines.push(ago(Date.now() - R.times[row]) + ' (' + new Date(R.times[row]).toLocaleTimeString() + ')');
+      if (typeof wfHoverLines === 'function') lines.push(...wfHoverLines(row, hz));
     } else {
       for (const st of sticks) { const v = levelAt(st, hz); if (v != null) lines.push(st.d.name + ': ' + v.toFixed(1) + ' dB over its floor' + (inMiddle(st, hz) ? '' : ' (its window\'s edge)')); }
       if (lines.length === 1) lines.push('no stick hears it');
@@ -1782,6 +1790,7 @@ async function refresh() {
     S.version = S.version || S.status.version;
     collectSpectra();
     renderHeader(); renderStats(); renderFlood(); renderFoldSums(); renderRemote();
+    if (typeof renderGlance === 'function') renderGlance();
     renderCharts();
     if (S.tab === 'survey') loadSurvey();
     if (S.config) { if (foldOpen('ports')) renderPortOverrides(); if (foldOpen('sdr')) sdrRender(); if (foldOpen('hotspot')) renderHotspot(); }
@@ -1804,7 +1813,7 @@ function connectEvents() {
   es.addEventListener('burst', (e) => { S.bursts.unshift(JSON.parse(e.data)); if (S.bursts.length > 2000) S.bursts.length = 2000; renderCharts(); });
   es.addEventListener('burst-outcome', (e) => {
     const o = JSON.parse(e.data), b = S.bursts.find(x => x.t === o.t && x.receiver === o.receiver);
-    if (b) { b.read = o.read; renderCharts(); }
+    if (b) { b.read = o.read; if (o.heard) b.heard = o.heard; renderCharts(); }
   });
   es.addEventListener('tick', () => refresh());
   es.addEventListener('devices', () => refresh());

@@ -29,6 +29,7 @@ const { Survey } = require('./survey');
 const { Hotspot } = require('./hotspot');
 const { Keeper } = require('./keeper');
 const { History } = require('./history');
+const { Heard } = require('./heard');
 const { Recorder } = require('./recorder');
 const { Stations } = require('./stations');
 const { Audio } = require('./audio');
@@ -83,6 +84,8 @@ class Agent extends EventEmitter {
     // Notices the link to MegaNet gone and works to get it back (recover.mode).
     this.keeper = new Keeper(this, opts.keeper).load();
     this.history = new History(this).load();
+    // Each station heard: the Overview's station board (lib/heard.js).
+    this.heard = new Heard(this).load();
     this.recent = [];
     this.bursts = [];
     this.counts = { readings: 0, alert: 0, alert2: 0, receptions: 0 };
@@ -107,6 +110,7 @@ class Agent extends EventEmitter {
     this.uplink.start();
     this.survey.start();
     this.history.start();
+    this.heard.start();
     this.survey.on('change', () => this.emit('survey'));
     this.hotspot.start();
     this.hotspot.on('change', () => this.emit('devices'));
@@ -139,6 +143,7 @@ class Agent extends EventEmitter {
     this.remote.stop();
     this.survey.stop();
     this.history.stop();
+    this.heard.stop();
     this.hotspot.stop();
     await this.devices.stop();
     this.tokenRequest.stop();
@@ -187,7 +192,18 @@ class Agent extends EventEmitter {
       shared: cands.length > 1 ? cands.length : 0,
       rssi_dbm: r.rssi_dbm ?? null, level_dbfs: r.level_dbfs ?? null, votes: r.votes ?? null,
       nf_dbm: r.nf_dbm ?? null, nf_dbfs: r.nf_dbfs ?? null, snr_db: snrOf(r), freq_mhz: num(r.freq_mhz),
+      path: Array.isArray(r.path) && r.path.length ? r.path.slice(0, 8) : null,
     };
+    // The burst it came in, so the waterfall can name the station on it: the
+    // newest from this receiver not yet told its outcome (a decode follows
+    // its burst by a fraction of a second).
+    const nowMs = Date.now();
+    const b = this.bursts.find(x => x.key === session.key && !x.read && nowMs - x.t < 10000);
+    if (b) {
+      item.burstT = b.t;
+      if (!b.heard) b.heard = [];
+      if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared });
+    }
     this.counts.readings++;
     this.counts[r.protocol] = (this.counts[r.protocol] || 0) + 1;
     this.recent.unshift(item);
@@ -247,7 +263,13 @@ class Agent extends EventEmitter {
     const b = this.bursts.find(x => x.key === session.key && x.receiver === receiver && !x.read && now - x.t < 10000);
     if (!b) return;
     b.read = read;
-    this.emit('burst-outcome', { t: b.t, key: b.key, receiver, read });
+    this.emit('burst-outcome', { t: b.t, key: b.key, receiver, read, heard: b.heard || null });
+  }
+
+  // A repeater's copy of a reading already heard (not a reading again): the
+  // station board counts it on its station.
+  deviceCopy(session, c) {
+    this.emit('copy', { alert_id: c.alert_id, receiverKey: session.key, freq_mhz: num(c.freq_mhz) });
   }
 
   deviceAttached(session) {

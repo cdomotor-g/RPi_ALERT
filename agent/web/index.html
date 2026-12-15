@@ -53,11 +53,55 @@
       </div>
       <canvas id="spec-c" class="spectrum" aria-label="Spectrum: what every stick hears now"></canvas>
       <canvas id="wf-c" class="waterfall" aria-label="Waterfall: the last few minutes"></canvas>
+      <div class="wf-now small" id="wf-now"></div>
       <div class="dim small" id="radio-foot"></div>
     </div>
 
     <!-- The counts, then each receiver. -->
     <div class="stats" id="stats"></div>
+    <!-- Flood-Net and the software at a glance (web/board.js). -->
+    <div class="stats glance" id="glance" aria-label="Flood-Net and the software at a glance"></div>
+
+    <!-- The stations heard: who, how often, their signal and how they came (web/board.js, lib/heard.js). -->
+    <div class="card" id="board-card">
+      <div class="card-head">
+        <h2>Stations heard <span class="dim small" id="board-note"></span></h2>
+        <button type="button" class="ghost small" id="board-more" hidden></button>
+      </div>
+      <div class="table-wrap">
+        <table class="board">
+          <thead><tr><th></th><th>Station</th><th>Last reading</th>
+            <th class="num" title="Readings from it in the last 24 hours">Today</th>
+            <th title="Readings each hour across the last day, coloured by their signal">Last 24 h</th>
+            <th class="num" title="How far its last reading rose over the noise floor">Signal</th>
+            <th title="How it reached this Pi: straight, or through a repeater — worked out from the frequency and Flood-Net's list of repeaters">Came</th></tr></thead>
+          <tbody id="board-rows"><tr class="none"><td colspan="7" class="dim">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="dim small">A green dot: heard in the last two hours. Amber: gone quiet — not heard for three times its usual gap. Tap a station for its signal over the week.</div>
+    </div>
+
+    <div class="pair-cards">
+      <div class="card" id="paths-card">
+        <div class="card-head"><h2>How stations reach this Pi <span class="dim small">— today</span></h2></div>
+        <div id="paths"></div>
+      </div>
+      <div class="card" id="expected-card">
+        <div class="card-head"><h2>Expected nearby, not heard</h2></div>
+        <div id="expected"></div>
+      </div>
+    </div>
+
+    <div class="pair-cards">
+      <div class="card" id="read-rate-card">
+        <div class="card-head"><h2>Read rate per channel</h2></div>
+        <div id="read-rate"></div>
+      </div>
+      <div class="card" id="noise-card">
+        <div class="card-head"><h2>Noise floor <span class="dim small">— the last 24 h; the dashed line is its usual level</span></h2></div>
+        <div id="noise"></div>
+      </div>
+    </div>
 
 
     <div class="card" id="receivers">
@@ -499,5 +543,6 @@
 <script src="charts.js"></script>
 <script src="sdr-settings.js"></script>
 <script src="app.js"></script>
+<script src="board.js"></script>
 </body>
 </html>

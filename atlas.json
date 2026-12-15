@@ -31,9 +31,10 @@
   },
   "status": {
     "phase": "beta",
-    "updated": "2026-12-14",
+    "updated": "2026-12-15",
     "summary": "Version 0.24 is for a base station on an organisation's own network, where somebody asks what listens, who is let in and what is on record: the dashboard can be kept to one address or off the network, answer to the name the organisation's DNS gives it, sit behind a reverse proxy that gives it HTTPS, and ask for a login before anything is read — four settings, each as before until it is set and each set only on the base station itself — and every login attempt is a line in the log with the caller's address. The agent no longer names the Pi's Wi-Fi device, reads its settings file from /etc/rpi-alert.conf where there is no boot partition, and trusts the clock in a container: it runs on any Debian or Ubuntu computer, where open-ALERT's firmware layer is the supported way to install it. 0.23 gets a base station back online by itself when it loses touch with Flood-Net. 18 Bateson runs one RTL-SDR stick with five channels; the bench test with a V4 stick, a Quansheng radio and an ERT-A2 has not been done.",
     "now": [
+      "v0.25.0: what it heard, on the Overview — station names on the waterfall; a board of every station heard this week with its route, signal and a seven-day chart; quiet stations and nearby repeaters never heard; Flood-Net, version and updates at a glance; read rate and noise floor per receiver",
       "v0.24.1: automatic updates work again — the 0.24.0 updater stopped every install it started by itself; a base station already on 0.24.0 needs one update by hand (sudo rpi-alert-update --ref v0.24.1)",
       "v0.24.0: on a managed network — the dashboard on one address or off the network, under the name DNS gives it, behind a reverse proxy, a login for everything; every login attempt and change of password in the log; Wi-Fi on whichever device the computer has; /etc/rpi-alert.conf; the clock in a container",
       "v0.23.1: gets back online by itself — rejoin Wi-Fi, renew, restart networking, reboot as the last resort; a record of every outage; the agent's own watchdog; a slow database is waited out, not treated as an outage",

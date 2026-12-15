@@ -234,6 +234,7 @@ class SdrChannel {
     // would be on the repeater's carrier.
     for (const r of m.copies || []) {
       this.counts.copies++;
+      if (this.agent.deviceCopy) this.agent.deviceCopy(this, { alert_id: r.sensorId, freq_mhz: freq });
       this.agent.deviceReception(this, { protocol: 'alert', alert_id: r.sensorId, value_raw: r.value, payload_hex: r.hex.replace(/ /g, ''), ts,
         ok: true, level_dbfs: level, nf_dbm: null, votes: r.votes,
         detail: Object.assign({ fmt, polarity: r.polarity, carrier_hz: r.carrierHz, crc: r.crcOk, nf_dbfs: nf, snr_db: snr, freq_mhz: freq,
@@ -307,7 +308,7 @@ class SdrChannel {
       this.counts.decodes++;
       this.lastDecode = { t: Date.now(), id: r.alert_id, value: r.value_raw, votes: null, fmt: 'ALERT2' };
       this.agent.deviceReading(this, { alert_id: r.alert_id, value_raw: r.value_raw, protocol: 'alert2', fmt: 'ALERT2', ts: r.ts,
-        freq_mhz: at.freq, level_dbfs: at.level, nf_dbfs: at.nf, snr_db: at.snr, burstKey,
+        freq_mhz: at.freq, level_dbfs: at.level, nf_dbfs: at.nf, snr_db: at.snr, burstKey, path: r.path,
         line: 'SDR,ALERT2,' + r.alert_id + ',' + r.value_raw + ',src=' + r.source + (r.path.length ? ',path=' + r.path.join('-') : '')
           + (r.stamp != null ? ',stamp=' + r.stamp : '') + ',before=' + r.before + ',mhz=' + at.freq });
     }
