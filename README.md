@@ -40,6 +40,7 @@ itself after an unplug or a power cut.
 | **Headless** | The same dashboard on `http://rpi-alert.local/` from any computer on the network, `rpi-alert setup` / `status` / `top` over SSH (PuTTY), or an `rpi-alert.conf` file dropped on the SD card's boot partition. |
 | **On an organisation's network** | Four settings (0.24) for a base station on a council's or an agency's own network, each as before until it is set, and each set only on the base station itself: the dashboard kept to one address or off the network (`web.bind`), answering to the name your DNS gives it (`web.hosts`), behind a reverse proxy that gives it HTTPS (`web.behindProxy`), and asking for a login before anything is read (`web.requireLogin`). Every login attempt, accepted or refused, and every change of the password is a line in the log with the caller's address. [docs/configuration.md](docs/configuration.md#the-dashboard-on-a-managed-network) |
 | **Managed from MegaNet** | Checks in with MegaNet's **Base Stations** tab once a minute — MegaNet never connects to it — so its health is on one list with every other base station, and an administrator can change its settings, restart it, install updates and read its log from there — and see a waterfall of what its sticks hear, from a spectrum row a stick sent with each check-in. Never the token, where readings go, the web password or SSH keys; `report` or `off` on the Pi narrows or ends it. [docs/remote-management.md](docs/remote-management.md) |
+| **A terminal when SSH is not there** | On the Pi's own screen, on the dashboard from the home or office network, and from Flood-Net's Base Stations tab (0.26) — the last two off until the owner turns them on at the Pi. Each opens a login prompt that asks for an account on the Pi and its own password; every session is written down. *Repair SSH* fixes the usual reasons SSH will not start, and says why when it still won't. [docs/terminal.md](docs/terminal.md) |
 | **Getting in, years later** | The same maintenance account on every Pi, **`alert`**, with no password: SSH keys only, each a person's, listed on the Pi — from the SD card, a team's GitHub accounts, or MegaNet's team keys. Nobody leaves with the only password. Locked out? `alert_password` on the SD card. [docs/access.md](docs/access.md) |
 | **Chirps** | A speaker on the audio jack plays each burst: an SDR's real demodulated audio, or a re-synthesised ALERT burst for radios and ERT-A2s. |
 | **GPS** | A USB GPS, when there is one, becomes the base station's location (the only one MegaNet records as exact) and its clock when there is no internet. Until then, a fixed location. |
@@ -127,6 +128,7 @@ How it fits together: [docs/how-it-works.md](docs/how-it-works.md) ·
 Settings reference: [docs/configuration.md](docs/configuration.md) ·
 MegaNet's Base Stations tab: [docs/remote-management.md](docs/remote-management.md) ·
 SSH access: [docs/access.md](docs/access.md) ·
+A terminal on the Pi: [docs/terminal.md](docs/terminal.md) ·
 What is next: [docs/roadmap.md](docs/roadmap.md) ·
 First test on the bench Pi: [docs/bench-test.md](docs/bench-test.md)
 

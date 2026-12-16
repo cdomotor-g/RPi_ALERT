@@ -121,7 +121,7 @@ test('settings: each is as before 0.24 until set, and a bad value is refused wit
   fs.writeFileSync(c.file, JSON.stringify({ version: 3, name: 'Old', web: { port: 8081, passwordHash: '' } }));
   const old = new Config(c.file).load();
   assert.equal(old.loadError, null);
-  assert.deepEqual(old.get().web, { port: 8081, passwordHash: '', bind: '', hosts: [], behindProxy: false, requireLogin: 'settings' });
+  assert.deepEqual(old.get().web, { port: 8081, passwordHash: '', bind: '', hosts: [], behindProxy: false, requireLogin: 'settings', terminal: 'off' });
 
   assert.ok(c.update({ web: { bind: '127.0.0.1', hosts: ['bs01.council.example'], behindProxy: true, requireLogin: 'all' } }).ok);
   assert.ok(c.update({ web: { bind: '::1' } }).ok, 'an IPv6 address');
@@ -148,7 +148,7 @@ test('settings: one that is there but cannot be read becomes the cautious value,
   // A slip of the hand in config.json: an address mistyped, "yes" for true, "al" for all.
   fs.writeFileSync(file, JSON.stringify({ version: 3, name: 'Kept', web: { port: 8082, bind: '127.0.0.l', behindProxy: 'yes', requireLogin: 'al', hosts: 'bs01' } }));
   const c = new Config(file).load();
-  assert.deepEqual(c.get().web, { port: 8082, passwordHash: '', bind: '127.0.0.1', hosts: [], behindProxy: true, requireLogin: 'all' });
+  assert.deepEqual(c.get().web, { port: 8082, passwordHash: '', bind: '127.0.0.1', hosts: [], behindProxy: true, requireLogin: 'all', terminal: 'off' });
   assert.equal(c.get().name, 'Kept');
   assert.match(c.loadError, /web\.bind/);
   assert.match(c.loadError, /the cautious value/);
@@ -164,7 +164,7 @@ test('settings: a config.json that cannot be read as a whole does not open the d
   const closed = { bind: '127.0.0.1', hosts: ['bs01.council.example'], behindProxy: true, requireLogin: 'all' };
   const good = JSON.stringify({ version: 3, name: 'Depot', web: Object.assign({ port: 8083, passwordHash: '' }, closed) }, null, 2);
   assert.deepEqual([load(good).loadError, load(good).get().web.bind], [null, '127.0.0.1']);
-  const open = { port: 80, passwordHash: '', bind: '', hosts: [], behindProxy: false, requireLogin: 'settings' };
+  const open = { port: 80, passwordHash: '', bind: '', hosts: [], behindProxy: false, requireLogin: 'settings', terminal: 'off' };
   const shut = Object.assign({}, open, { bind: '127.0.0.1', behindProxy: true, requireLogin: 'all' });
 
   // A comma too many, a comment, half a file: nothing of it can be used — but its text shows what it set.
@@ -216,7 +216,7 @@ test('settings: a slip in another part of config.json costs that part, and a mis
   assert.deepEqual(validate(group.get()), []);
   // The dashboard's own group: nothing of it can be read, so its three are the cautious values.
   const web = load({ version: 3, name: 'Depot', web: 'closed' });
-  assert.deepEqual(web.get().web, { port: 80, passwordHash: '', bind: '127.0.0.1', hosts: [], behindProxy: true, requireLogin: 'all' });
+  assert.deepEqual(web.get().web, { port: 80, passwordHash: '', bind: '127.0.0.1', hosts: [], behindProxy: true, requireLogin: 'all', terminal: 'off' });
   assert.match(web.loadError, /the cautious value: this machine only, a proxy in front, a login for everything\): web: a group of settings/);
   assert.equal(load({ receivers: { sdr: 'off' } }).get().receivers.sdr.freqHz, 151500000, 'a group inside a group, too');
 

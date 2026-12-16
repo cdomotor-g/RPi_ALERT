@@ -25,6 +25,7 @@ const { Clock } = require('./clock');
 const { Uplink } = require('./uplink');
 const { TokenRequest } = require('./token-request');
 const { Remote } = require('./remote');
+const { Terminals } = require('./terminal');
 const { Survey } = require('./survey');
 const { Hotspot } = require('./hotspot');
 const { Keeper } = require('./keeper');
@@ -79,6 +80,8 @@ class Agent extends EventEmitter {
     // Checks in with MegaNet's Base Stations tab (remote.mode), through the
     // uplink's own door and token.
     this.remote = new Remote(this, opts.remote);
+    // A terminal on the Pi: its own screen, the web page, Flood-Net (lib/terminal.js).
+    this.terminals = new Terminals(this, opts.terminals);
     this.survey = new Survey(this).load();
     this.hotspot = new Hotspot(this, opts.hotspot);
     // Notices the link to MegaNet gone and works to get it back (recover.mode).
@@ -141,6 +144,7 @@ class Agent extends EventEmitter {
     this.timers.forEach(clearInterval);
     this.keeper.stop();
     this.remote.stop();
+    this.terminals.stop();
     this.survey.stop();
     this.history.stop();
     this.heard.stop();

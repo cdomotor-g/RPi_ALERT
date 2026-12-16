@@ -1,0 +1,14 @@
+[Unit]
+Description=Install RPi ALERT release %i (rolls back if it does not start)
+Documentation=https://github.com/cdomotor-g/RPi_ALERT/blob/main/docs/install.md
+# The web page's "Install this release": a chosen, signed release rather than
+# the latest. Its own unit for the same reason as rpi-alert-update.service:
+# installing restarts the agent. rpi-alert-priv refuses a tag before 0.24.1,
+# whose updater cannot update again.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rpi-alert/libexec/rpi-alert-update --ref %i
+TimeoutStartSec=20min

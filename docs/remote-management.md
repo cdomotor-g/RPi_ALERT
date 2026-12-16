@@ -65,9 +65,10 @@ done — and each written in the Pi's log and on its web page:
 | `agent.restart`, `reboot` | done once the answer has reached MegaNet (or after a minute, if it cannot) |
 | `update.check`, `update.install`, `update.auto` | check for, install, and schedule updates — the same installer as the web page, which puts the old version back if the new one does not start |
 | `access.sync` | fetch the SSH key lists again |
+| `terminal.open` | 0.26: a terminal ([terminal.md](terminal.md)) — only when the Pi's owner turned `remote.terminal` on at the Pi. The Pi calls out to floodwarning.net to carry it, with a key made for that one session, and what opens is a **login prompt**: getting further needs an account on the Pi and its own password. Every session is written down on the Pi |
 | `recordings`, `recording.get` | the bursts kept as IQ ([configuration.md](configuration.md#recordings)): the newest 100, and one file a piece at a time — `{ file, offset }` answers `{ size, offset, length, b64 }`, at most 43,000 bytes, so each piece fits one check-in's answer. Read-only, and only those files. (MegaNet's administrator request function, `base_station_verb_check()`, does not offer these two yet: they are asked for through the request queue directly) |
 
-Nothing else: no shell, no files but its own recordings, no SSH keys, and nothing secret in either direction. A request
+Nothing else: no shell but a terminal the owner allowed (and its login), no files but its own recordings, no SSH keys, and nothing secret in either direction. A request
 for anything else is answered *"this base station cannot …"*. Not a power-off: a Pi on a hill that
 was told to shut down needs someone to drive there.
 
@@ -107,7 +108,7 @@ a refused token every fifteen minutes. Readings never wait on any of it.
   Pi. A request can only come from a MegaNet administrator (the database refuses anybody else).
 - Someone who got into MegaNet could do what its administrators can: the requests above, on base
   stations set to `manage`. They could not get the token, redirect the readings, set the web page's
-  password, add an SSH key, turn management back on, or run a command. `report` or `off` on the Pi
-  takes even that away.
+  password, add an SSH key, turn management back on, or run a command. A terminal, where the owner
+  allowed one, stops at the Pi's login prompt. `report` or `off` on the Pi takes even that away.
 - SSH keys are a separate list a Pi has to choose to take ([access.md](access.md)), fetched by root,
   never pushed.

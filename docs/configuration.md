@@ -575,6 +575,8 @@ nobody else can write — not a link, not another user's, not writable by its gr
 | `web_hosts` | names, or none | `web.hosts`: more names the dashboard answers to |
 | `web_behind_proxy` | yes / no | `web.behindProxy`: a reverse proxy on the same computer publishes the dashboard |
 | `web_require_login` | all / settings | `web.requireLogin`: `all` — nothing is read without a login |
+| `web_terminal` | private / off | `web.terminal` (0.26): a terminal on the dashboard, after its login, for callers on the home or office network — [terminal.md](terminal.md) |
+| `remote_terminal` | yes / no | `remote.terminal` (0.26): Flood-Net's administrators may open a terminal (it still asks for a login on the Pi) |
 | `meganet`, `send_receptions` | yes / no | `meganet.enabled`, `meganet.receptions` |
 | `timezone` | e.g. Australia/Brisbane | system time zone |
 | `hostname` | e.g. mt-stuart-base | system hostname (after a reboot) |
@@ -633,10 +635,12 @@ nobody else can write — not a link, not another user's, not writable by its gr
 | `web.hosts` | `[]` | Up to 16 more names the dashboard answers to, beside its addresses, `localhost`, `.local` names and the host name |
 | `web.behindProxy` | false | A reverse proxy on the same computer publishes the dashboard: a request it passed on is never the base station itself, and its caller's address is the one the proxy saw |
 | `web.requireLogin` | `settings` | `settings`: looking needs no login, the settings do. `all`: nothing is read without one |
+| `web.terminal` | `off` | 0.26: `private` — the dashboard has a terminal for someone logged in from the home or office network. Set at the Pi only. [terminal.md](terminal.md) |
 | `kiosk.mode` | auto | auto: full-screen dashboard while a monitor is connected and the Pi has ≥ 900 MB |
 | `system.timezone` | — | Set from the page; an ERT-A2's ALERT2 frame times are local (off the air they are UTC) |
 | `remote.mode` | manage | manage · report · off — what MegaNet's Base Stations tab may do. Set only on the Pi: MegaNet cannot change it |
 | `remote.idleS` | 60 | How often to check in with MegaNet while nobody has the base station open (30–900 s) |
+| `remote.terminal` | false | 0.26: Flood-Net's administrators may open a terminal. Set only on the Pi: Flood-Net cannot change it |
 | `hotspot.mode` | auto | The Pi's own Wi-Fi network: auto — up after three minutes with no network (neither Ethernet nor a Wi-Fi network joined), down the moment there is one, and, with nobody on it, stepping aside every ten minutes for a minute and a half so the Pi can join a Wi-Fi network it knows; on — always (it takes the Wi-Fi radio); off. Set on the Pi only: MegaNet sees whether a password is set, never the password, and cannot change any of it |
 | `hotspot.ssid` | — | Its name; empty is `RPi-ALERT-` and the first four of the host id |
 | `recover.mode` | full | What the Pi does by itself when no MegaNet door has answered for two minutes (0.23, [how-it-works.md](how-it-works.md)): `full` — join its saved Wi-Fi network again, renew the connection, restart NetworkManager at fifteen minutes, and reboot the Pi after 45 (each reboot in one outage after a longer wait: 3 h, 12 h, a day; never in a survey, with a phone on the hotspot, during an update, or a Pi that has not reached MegaNet in a week); `network` — all of that but the reboot; `off` — only keep what is heard, as before 0.23. MegaNet's Base Stations tab can change it; `rpi-alert recover` shows what it is doing and the last times the link was lost |

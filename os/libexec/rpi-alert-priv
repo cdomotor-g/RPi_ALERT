@@ -23,15 +23,24 @@
 #   net-restart               restart NetworkManager
 #   update-check              is there a newer RPi ALERT release?
 #   update-install            install it now (rpi-alert-update.service, in the background)
+#   update-install-ref <vX.Y.Z>   install that release (signed, like the latest), in the
+#                             background (rpi-alert-update@<tag>.service). Releases before
+#                             0.24.1 are refused: their updater cannot update again.
+#   update-releases           the releases there are, newest first (tag, date), one a line
 #   update-auto on|off        the nightly install-if-newer timer
 #   update-status             whether the timer is on and an install is running (the
 #                             outcome the agent reads itself: /var/lib/rpi-alert-update/status.json)
 #   access-status             who may log in over SSH, and how (JSON; docs/access.md)
 #   access-sync               fetch the GitHub and MegaNet key lists now
-#   access-set meganet on|off | from private|any | password on|off|unchanged | ssh on|off
+#   access-set meganet on|off | from private|any | password on|off|unchanged | ssh on|off|repair
 #                             nothing here puts a key on the list: keys come only
 #                             from the SD card, sudo rpi-alert access, or the lists
 #                             root itself fetches (rpi-alert-access)
+#   terminal                  a login prompt on a new pseudo-terminal (rpi-alert-pty): the
+#                             web page's terminal. Takes no argument: login asks for an
+#                             account and its own password, so the agent cannot skip it
+#   console                   switch the Pi's screen to the text console (tty1); prints
+#                             the console the screen was on, to come back to (Ctrl+Alt+F<n>)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
 
@@ -168,6 +177,18 @@ case "$verb" in
     echo "NetworkManager restarted"; exit 0 ;;
   update-check) exec /opt/rpi-alert/libexec/rpi-alert-update --check ;;
   update-install) exec systemctl start --no-block rpi-alert-update.service ;;
+  update-install-ref)
+    tag=${1:-}
+    [[ "$tag" =~ ^v[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || die "update-install-ref v<major>.<minor>.<patch>"
+    # 0.24.0's updater cannot install anything after it (security item #30), and
+    # nothing older than it has this choice: a Pi sent back there is stuck.
+    [ "$(printf '%s\n%s\n' 0.24.1 "${tag#v}" | sort -V | head -1)" = 0.24.1 ] || die "releases before 0.24.1 cannot update themselves again; not installing $tag"
+    exec systemctl start --no-block "rpi-alert-update@$tag.service" ;;
+  update-releases)
+    command -v curl >/dev/null || die "curl is not installed"
+    curl -fsSL --max-time 20 "https://api.github.com/repos/${RPI_ALERT_REPO:-cdomotor-g/RPi_ALERT}/releases?per_page=20" \
+      | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const r of JSON.parse(s)){if(r.draft)continue;const a=(r.assets||[]).map(x=>x.name);const signed=a.includes("rpi-alert-"+r.tag_name+"-src.tar.gz")&&a.includes("rpi-alert-"+r.tag_name+"-src.tar.gz.sig");console.log([r.tag_name,r.published_at||"",r.prerelease?"pre":"",signed?"signed":""].join("\t"))}})' \
+      || die "could not read the list of releases (no internet, or GitHub refused)" ;;
   update-auto)
     case "${1:-}" in
       on) exec systemctl enable --now rpi-alert-update-auto.timer ;;
@@ -186,9 +207,18 @@ case "$verb" in
   access-sync) exec systemctl start rpi-alert-access.service ;;
   access-set)
     case "${1:-}:${2:-}" in
-      meganet:on|meganet:off|from:private|from:any|password:on|password:off|password:unchanged|ssh:on|ssh:off) ;;
-      *) die "access-set meganet on|off | from private|any | password on|off|unchanged | ssh on|off" ;;
+      meganet:on|meganet:off|from:private|from:any|password:on|password:off|password:unchanged|ssh:on|ssh:off|ssh:repair) ;;
+      *) die "access-set meganet on|off | from private|any | password on|off|unchanged | ssh on|off|repair" ;;
     esac
     exec /usr/bin/node /opt/rpi-alert/bin/rpi-alert-access set "$1" "$2" ;;
+  terminal)
+    [ $# -eq 0 ] || die "terminal takes no argument"
+    command -v python3 >/dev/null || die "python3 is not installed"
+    exec /usr/bin/python3 -I /opt/rpi-alert/libexec/rpi-alert-pty ;;
+  console)
+    command -v chvt >/dev/null || die "chvt is not installed (apt install kbd)"
+    cur=$(fgconsole 2>/dev/null || echo 7)
+    chvt 1 || die "could not switch to the text console"
+    echo "$cur" ;;
   *) die "unknown verb: $verb" ;;
 esac

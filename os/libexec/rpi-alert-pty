@@ -1,0 +1,115 @@
+#!/usr/bin/python3
+# rpi-alert-pty — a login prompt on a fresh pseudo-terminal, for the web
+# page's terminal (docs/terminal.md). Run by root, through rpi-alert-priv
+# (verb "terminal"), never by anyone else: login(1) asks for a user name and
+# that account's own password, exactly as at the Pi's console or over SSH with
+# a password. It takes no argument, so nothing the agent passes can skip the
+# password (login -f) or name an account.
+#
+# stdin carries frames from the agent:  1 byte kind, 4 bytes length (big-endian), payload
+#   d  keystrokes, as typed
+#   r  the window size, "rows cols" in ASCII
+# stdout carries what the terminal prints, as it comes. When login (or the
+# shell it starts) ends, or stdin closes, the session ends: the shell is sent
+# SIGHUP, as when an SSH connection drops.
+import errno
+import fcntl
+import os
+import pty
+import select
+import signal
+import struct
+import sys
+import termios
+
+MAX_FRAME = 64 * 1024
+LOGIN = "/bin/login"
+
+
+def set_size(fd, rows, cols):
+    rows = max(2, min(500, rows))
+    cols = max(10, min(1000, cols))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+
+def main():
+    if os.geteuid() != 0:
+        sys.stderr.write("rpi-alert-pty runs as root (through rpi-alert-priv)\n")
+        return 2
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ.clear()
+        os.environ.update({"TERM": "xterm-256color", "LANG": "C.UTF-8",
+                           "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"})
+        try:
+            os.execv(LOGIN, [LOGIN])
+        except OSError as e:
+            sys.stderr.write("could not start login: %s\n" % e)
+        os._exit(127)
+
+    set_size(fd, 24, 80)
+    stdin = sys.stdin.buffer.fileno()
+    stdout = sys.stdout.buffer.fileno()
+    buf = b""
+    status = 0
+    try:
+        while True:
+            try:
+                r, _, _ = select.select([fd, stdin], [], [], 30)
+            except InterruptedError:
+                continue
+            if fd in r:
+                try:
+                    data = os.read(fd, 16384)
+                except OSError as e:
+                    if e.errno == errno.EIO:  # the session's last process has gone
+                        break
+                    raise
+                if not data:
+                    break
+                os.write(stdout, data)
+            if stdin in r:
+                chunk = os.read(stdin, 65536)
+                if not chunk:
+                    break
+                buf += chunk
+                while len(buf) >= 5:
+                    kind = buf[0:1]
+                    size = struct.unpack(">I", buf[1:5])[0]
+                    if size > MAX_FRAME:
+                        sys.stderr.write("frame too large\n")
+                        return 3
+                    if len(buf) < 5 + size:
+                        break
+                    payload, buf = buf[5:5 + size], buf[5 + size:]
+                    if kind == b"d":
+                        view = memoryview(payload)
+                        while view:
+                            n = os.write(fd, view)
+                            view = view[n:]
+                    elif kind == b"r":
+                        try:
+                            rows, cols = (int(x) for x in payload.decode("ascii").split())
+                            set_size(fd, rows, cols)
+                            os.kill(pid, signal.SIGWINCH)
+                        except (ValueError, OSError):
+                            pass
+    finally:
+        try:
+            os.kill(pid, signal.SIGHUP)
+        except OSError:
+            pass
+        try:
+            _, st = os.waitpid(pid, 0)
+            status = os.waitstatus_to_exitcode(st) if hasattr(os, "waitstatus_to_exitcode") else 0
+        except ChildProcessError:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    return 0 if status >= 0 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

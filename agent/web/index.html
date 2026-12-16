@@ -24,6 +24,7 @@
     <button role="tab" data-tab="bursts" title="Every burst of signal the receivers heard, decoded or not, and the bursts kept as recordings">Bursts</button>
     <button role="tab" data-tab="requests" title="What Flood-Net's administrators asked this Pi to do, and whether it was done">Requests</button>
     <button role="tab" data-tab="log" title="The agent's own log: what it did and what went wrong">Log</button>
+    <button role="tab" data-tab="term" title="A login prompt on this Pi, for when SSH is not there: it asks for an account on the Pi and that account's own password">Terminal</button>
     <button role="tab" data-tab="survey" title="Leave this Pi at a candidate site and see what it hears there">Survey</button>
   </nav>
 </header>
@@ -364,7 +365,7 @@
               <label>Flood-Net's team keys <select id="acc-meganet"><option value="off">Not accepted</option><option value="on">May log in as alert</option></select></label>
               <label title="Private networks: the site's LAN, or a VPN (10.x, 172.16–31.x, 192.168.x, 100.64.x and their IPv6 kin)">Keys from GitHub and Flood-Net work from <select id="acc-from"><option value="private">Private networks only</option><option value="any">Anywhere</option></select></label>
             </div>
-            <div class="row-actions"><button type="button" class="ghost" id="acc-sync">Fetch the keys again now</button><span class="status small" id="acc-status"></span></div>
+            <div class="row-actions"><button type="button" class="ghost" id="acc-sync">Fetch the keys again now</button><button type="button" class="ghost" id="acc-repair" title="Makes the Pi's host keys if it has none, makes /run/sshd, clears systemd's give-up, and starts SSH; says why if it still will not start">Repair SSH</button><span class="status small" id="acc-status"></span></div>
             <details class="sub-fold">
               <summary>Adding a key — and getting in when nobody can</summary>
               <ul class="small">
@@ -396,6 +397,14 @@
             </div>
             <label class="check"><input type="checkbox" id="update-auto"> Install new releases automatically (nightly, 3–4 am)</label>
             <pre id="update-out" class="mono small" hidden></pre>
+            <details class="sub-fold" id="update-pick">
+              <summary>Install a chosen release (to go back to one, or to try one)</summary>
+              <p class="hint small">Signed releases only, and none before 0.24.1 — a Pi put back on 0.24.0 or earlier cannot update itself again. Settings and the queue are kept.</p>
+              <div class="row-actions">
+                <select id="update-ref"><option value="">Loading the releases…</option></select>
+                <button type="button" class="ghost" id="update-ref-go">Install this release</button>
+              </div>
+            </details>
           </form>
         </details>
       </div>
@@ -475,6 +484,37 @@
     </div>
   </section>
 
+  <!-- ── Terminal: a login prompt on the Pi (docs/terminal.md) ───────── -->
+  <section id="tab-term" class="tab" hidden>
+    <div class="card">
+      <div class="card-head"><h2>Terminal</h2><span class="dim small" id="term-live"></span></div>
+      <p class="hint">A login prompt on this Pi, for when SSH will not do: log in with an account on the Pi and <b>that account's own password</b>
+        (the one Raspberry Pi Imager set up, say) — the web page's password only gets you this far. Every terminal opened is written down below and in the log.</p>
+      <div class="row-actions">
+        <button type="button" id="term-open">Open a terminal</button>
+        <button type="button" class="ghost" id="term-close" hidden>Close it</button>
+        <button type="button" class="ghost kiosk-only" id="term-console" title="The Pi's own text console (tty1): it asks for a login there. Ctrl+Alt+F7 comes back to this page">Text console instead</button>
+        <span class="small status" id="term-status"></span>
+      </div>
+      <p class="small status bad" id="term-why"></p>
+      <div id="term" class="term" hidden></div>
+    </div>
+    <div class="card form">
+      <h2>Who may open one</h2>
+      <p class="hint small">The Pi's own screen always may. Both of these are off until turned on here; Flood-Net cannot turn them on.
+        Either way the terminal asks for a Linux account and its password, closes after 15 minutes with no key pressed (4 hours at most), and two can be open at once.</p>
+      <div class="cols">
+        <label title="Private networks: 10.x, 172.16–31.x, 192.168.x and their IPv6 kin — the site's own network or a VPN onto it. Needs the web page's password set and a login">This page, from another computer
+          <select id="term-web"><option value="off">No — only the Pi's own screen</option><option value="private">Yes, from the home or office network, after logging in</option></select></label>
+      </div>
+      <label class="check" title="Through floodwarning.net, from anywhere: Flood-Net's Base Stations tab shows a Terminal button for this Pi to its administrators"><input type="checkbox" id="term-remote"> Flood-Net's administrators may open a terminal here, from anywhere (through floodwarning.net)</label>
+    </div>
+    <div class="card">
+      <h2>Terminals opened on this Pi <span class="dim small">(the last 20; what each screen showed: <code>/var/lib/rpi-alert/terminal/</code>)</span></h2>
+      <div id="term-history"></div>
+    </div>
+  </section>
+
   <!-- ── Site survey ───────────────────────────────────────────────── -->
   <section id="tab-survey" class="tab" hidden>
     <div class="card" id="sv-now">
@@ -536,13 +576,14 @@
   </form>
 </dialog>
 
-<footer class="dim small"><span id="foot"></span><a href="#" class="kiosk-only" id="show-settings">Show the settings</a></footer>
+<footer class="dim small"><span id="foot"></span><a href="#" class="kiosk-only" id="show-settings">Show the settings</a> <a href="#term" class="kiosk-only" id="show-terminal">Terminal</a></footer>
 <script src="qr.js"></script>
 <script src="channels.js"></script>
 <script src="sdr-plan.js"></script>
 <script src="charts.js"></script>
 <script src="sdr-settings.js"></script>
 <script src="app.js"></script>
+<script src="terminal.js"></script>
 <script src="board.js"></script>
 </body>
 </html>

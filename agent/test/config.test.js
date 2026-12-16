@@ -103,7 +103,7 @@ test('rpi-alert.conf: a Bluetooth GPS is paired, read as a port, and its PIN bla
 
 test('settings: remote management — manage by default, its own owner\'s to change, held to its shape', () => {
   const c = tmpConfig();
-  assert.deepEqual(c.get().remote, { mode: 'manage', idleS: 60 });
+  assert.deepEqual(c.get().remote, { mode: 'manage', idleS: 60, terminal: false });
   assert.ok(c.update({ remote: { mode: 'report' } }).ok);
   assert.match(c.update({ remote: { mode: 'everything' } }).errors[0], /remote\.mode/);
   assert.match(c.update({ remote: { idleS: 5 } }).errors[0], /30–900/, 'not more often than every 30 s by itself');

@@ -339,3 +339,7 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
   table.board th:nth-child(5), table.board td:nth-child(5), table.board th:nth-child(6), table.board td:nth-child(6) { display: none; }
   .wf-now .seg { margin-left: 0; }
 }
+
+/* The Terminal tab (terminal.js): xterm.js draws inside #term. */
+.term { height: min(70vh, 640px); background: #0b0f14; border-radius: 6px; padding: 6px; margin-top: 8px; }
+.kiosk .term { height: 72vh; }

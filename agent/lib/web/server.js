@@ -30,6 +30,7 @@ const { hashPassword, checkPassword, ALERT_CHANNELS_HZ } = require('../config');
 const { NEAR_KM } = require('../stations');
 const webpw = require('../web-password');
 const system = require('../system');
+const { isPrivateAddress } = require('../terminal');
 
 const STATIC = path.join(__dirname, '..', '..', 'web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -668,13 +669,78 @@ class WebServer {
       setTimeout(() => system.priv(body.action), 500);
       return this.json(res, 200, { ok: true });
     }
+    // The terminal (lib/terminal.js; docs/terminal.md). The Pi's own screen
+    // always has one; another machine needs web.terminal on, the page's
+    // login and a private address; then login(1) asks for an account and
+    // its own password. Each session is the opener's alone.
+    if (p === '/api/terminal' && req.method === 'GET') return this.json(res, 200, this.terminalStatus(req));
+    if (p === '/api/terminal/settings' && req.method === 'POST') {
+      if (needAuth()) return;
+      const patch = { web: {}, remote: {} };
+      if (body.web !== undefined) patch.web.terminal = body.web;
+      if (body.remote !== undefined) patch.remote.terminal = body.remote;
+      const on = (patch.web.terminal === 'private' && web.terminal !== 'private') || (patch.remote.terminal === true && !a.config.get().remote.terminal);
+      if (on) { const why = this.terminalSettingRefused(req); if (why) return this.json(res, 403, { error: why }); }
+      const r = a.config.update(patch);
+      if (!r.ok) return this.json(res, 400, { error: 'Not saved: ' + r.errors.join('; ') });
+      if (r.changed.length) this.log.warn('terminal settings: ' + r.changed.map(k => k + ' ' + JSON.stringify(k === 'web.terminal' ? a.config.get().web.terminal : a.config.get().remote.terminal)).join(', ') + ' (from ' + this.whoAsks(req).from + ')');
+      a.remote.wantFull = true;
+      return this.json(res, 200, this.terminalStatus(req));
+    }
+    if (p === '/api/terminal/open' && req.method === 'POST') {
+      if (!this.local(req) && needAuth()) return;
+      const local = this.local(req);
+      try {
+        const t = a.terminals.open(local ? 'screen' : 'web', { authed, passwordSet: !!web.passwordHash, address: callerAddress(req, web),
+          owner: local ? 'local' : this.session(req), rows: body.rows, cols: body.cols });
+        return this.json(res, 200, { ok: true, id: t.id });
+      } catch (e) { return this.json(res, e.status || 500, { error: e.message }); }
+    }
+    if (p === '/api/terminal/console' && req.method === 'POST') {
+      if (!this.local(req)) return this.json(res, 403, { error: 'only on the Pi\'s own screen' });
+      const r = await system.priv('console');
+      this.log.warn('the screen was switched to the text console (from the Pi\'s own screen)');
+      return this.json(res, r.code === 0 ? 200 : 500, r.code === 0 ? { ok: true, back: Number(r.stdout.trim()) || 7 } : { error: (r.stderr || r.stdout).trim().slice(0, 300) || 'could not switch' });
+    }
+    {
+      const m = /^\/api\/terminal\/([0-9a-f]{32})\/(out|in|close)$/.exec(p);
+      if (m) {
+        const owner = this.local(req) ? 'local' : this.session(req);
+        const t = a.terminals.get(m[1], owner);
+        if (!t) return this.json(res, 404, { error: 'no such terminal (it may have closed)' });
+        if (m[2] === 'out' && req.method === 'GET') return this.terminalStream(req, res, t);
+        if (m[2] === 'in' && req.method === 'POST') {
+          try {
+            if (body.rows !== undefined) t.resize(body.rows, body.cols);
+            if (typeof body.d === 'string' && !t.input(body.d)) return this.json(res, 410, { error: 'the terminal has closed' });
+          } catch (e) { return this.json(res, e.status || 400, { error: e.message }); }
+          return this.json(res, 200, { ok: true });
+        }
+        if (m[2] === 'close' && req.method === 'POST') { t.close('closed from ' + (this.local(req) ? 'the Pi\'s own screen' : 'the web page')); return this.json(res, 200, { ok: true }); }
+        return this.json(res, 405, { error: 'not like that' });
+      }
+    }
     // Over-the-air updates. GET: the nightly timer and the last install's outcome.
     if (p === '/api/system/update' && req.method === 'GET') return this.json(res, 200, await updateStatus());
     if (p === '/api/system/update' && req.method === 'POST') {
       const r = await system.priv('update-check');
       return this.json(res, 200, { ok: r.code === 0, message: (r.stdout || r.stderr).trim().slice(0, 2000), version: require('../../package.json').version });
     }
+    // The releases there are, for "install this one": signed, and none before
+    // 0.24.1, whose updater cannot update again (rpi-alert-priv refuses them too).
+    if (p === '/api/system/update/releases' && req.method === 'GET') {
+      const r = await system.priv('update-releases');
+      if (r.code !== 0) return this.json(res, 200, { ok: false, error: (r.stderr || r.stdout).trim().slice(0, 300) || 'could not read the releases', releases: [] });
+      return this.json(res, 200, { ok: true, current: require('../../package.json').version, releases: parseReleases(r.stdout) });
+    }
     if (p === '/api/system/update/install' && req.method === 'POST') {
+      if (body.ref !== undefined) {
+        const ref = String(body.ref);
+        if (!releaseOffered(ref)) return this.json(res, 400, { error: 'a release from 0.24.1 on, such as v0.25.0' });
+        this.log.warn('install of release ' + ref + ' requested from ' + this.whoAsks(req).from);
+        const r = await system.priv('update-install-ref', ref);
+        return this.json(res, r.code === 0 ? 200 : 500, r.code === 0 ? { ok: true, ref } : { error: (r.stderr || r.stdout).trim().slice(0, 300) || 'could not start the install' });
+      }
       this.log.warn('software update install requested from the web page');
       const r = await system.priv('update-install');
       return this.json(res, r.code === 0 ? 200 : 500, r.code === 0 ? { ok: true } : { error: (r.stderr || r.stdout).trim().slice(0, 300) || 'could not start the update' });
@@ -701,7 +767,7 @@ class WebServer {
       if (body.sync) r = await system.priv('access-sync');
       else {
         const what = String(body.set || ''), value = String(body.value || '');
-        const ok = { meganet: ['on', 'off'], from: ['private', 'any'], password: ['on', 'off', 'unchanged'], ssh: ['on', 'off'] };
+        const ok = { meganet: ['on', 'off'], from: ['private', 'any'], password: ['on', 'off', 'unchanged'], ssh: ['on', 'off', 'repair'] };
         if (!ok[what] || !ok[what].includes(value)) return this.json(res, 400, { error: 'set meganet on|off, from private|any, password on|off|unchanged, or ssh on|off' });
         this.log.warn('SSH access: ' + what + ' ' + value + ' (from the web page)');
         r = await system.priv('access-set', what, value);
@@ -754,6 +820,11 @@ class WebServer {
         return this.json(res, 403, { error: 'web.' + k + ' can only be changed on the base station itself — rpi-alert config set over SSH, or its settings file' });
       }
     }
+    // Turning a terminal on widens who can reach a login prompt: not from a
+    // public address, and not without a password on the page (lib/terminal.js).
+    const termOn = (patch.web && patch.web.terminal === 'private' && this.agent.config.get().web.terminal !== 'private')
+      || (patch.remote && patch.remote.terminal === true && !this.agent.config.get().remote.terminal);
+    if (termOn) { const why = this.terminalSettingRefused(req); if (why) return this.json(res, 403, { error: why }); }
     if (patch.web) delete patch.web.passwordHash;
     const r = this.agent.config.update(patch);
     if (!r.ok) return this.json(res, 400, { error: 'Not saved: ' + r.errors.join('; '), errors: r.errors });
@@ -865,6 +936,43 @@ class WebServer {
     return this.json(res, 200, { ok: true }, { 'Set-Cookie': this.newSession(req) });
   }
 
+  // Why turning a terminal on from here is refused, or null.
+  terminalSettingRefused(req) {
+    if (this.local(req)) return null;
+    const web = this.agent.config.get().web;
+    if (!web.passwordHash) return 'set a password for the web page before turning the terminal on';
+    if (!isPrivateAddress(callerAddress(req, web))) return 'the terminal can be turned on only from the home or office network, or at the Pi itself';
+    return null;
+  }
+
+  terminalStatus(req) {
+    const web = this.agent.config.get().web;
+    const local = this.local(req);
+    const why = this.agent.terminals.refusal(local ? 'screen' : 'web', { authed: this.authed(req), passwordSet: !!web.passwordHash, address: callerAddress(req, web) });
+    const owner = local ? 'local' : this.session(req);
+    const st = this.agent.terminals.status();
+    // Who opened a terminal, from where, is for someone logged in.
+    if (!this.authed(req)) return Object.assign(st, { allowed: false, why, local, sessions: [], history: [] });
+    return Object.assign(st, { allowed: !why, why, local,
+      // Only the caller's own sessions can be joined; the rest are listed.
+      sessions: st.sessions.map(x => Object.assign(x, { mine: !!this.agent.terminals.get(x.id, owner) })) });
+  }
+
+  // The screen of one terminal, as server-sent events: base64 pieces, then "end".
+  terminalStream(req, res, t) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.write('retry: 2000\n\n');
+    const ka = setInterval(() => res.write(': \n\n'), KEEP_ALIVE_MS);
+    let off = () => {};
+    const done = () => { clearInterval(ka); off(); };
+    off = t.subscribe((ev) => {
+      if (ev.data) res.write('data: ' + ev.data.toString('base64') + '\n\n');
+      if (ev.end !== undefined) { res.write('event: end\ndata: ' + JSON.stringify(String(ev.end || 'closed')) + '\n\n'); done(); res.end(); }
+    });
+    req.on('close', done);
+    res.on('error', done);
+  }
+
   sse(req, res, authed) {
     // Bounded so a flood of connections cannot exhaust the Pi (M-7). Local
     // clients (the kiosk) are never refused.
@@ -934,6 +1042,22 @@ function audioDevices() {
 
 const updateStatus = system.updateStatus;
 
+// rpi-alert-priv update-releases: tag, date, "pre", "signed" — a line each.
+const releaseOffered = (tag) => {
+  const m = /^v(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(tag));
+  if (!m) return false;
+  const [x, y, z] = m.slice(1).map(Number);
+  return x > 0 || y > 24 || (y === 24 && z >= 1);
+};
+function parseReleases(text) {
+  return String(text).split('\n').filter(Boolean).slice(0, 30).map((l) => {
+    const [tag, at, pre, signed] = l.split('\t');
+    const ok = releaseOffered(tag);
+    return { tag, at: at || null, pre: pre === 'pre', signed: signed === 'signed', offered: ok && signed === 'signed',
+      why: !ok ? 'before 0.24.1: cannot update itself again' : signed !== 'signed' ? 'not signed' : null };
+  });
+}
+
 function parseWifi(text) {
   const seen = new Map();
   for (const line of String(text || '').split('\n')) {
@@ -947,4 +1071,4 @@ function parseWifi(text) {
   return [...seen.values()].sort((a, b) => b.signal - a.signal);
 }
 
-module.exports = { WebServer, isLocal, hostAllowed, forwarded, callerAddress, parseWifi };
+module.exports = { WebServer, isLocal, hostAllowed, forwarded, callerAddress, parseWifi, parseReleases, releaseOffered };

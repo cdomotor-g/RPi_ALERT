@@ -47,6 +47,12 @@ work from; it can never put a key of its choosing on the list. So neither the we
 nor a fault in the agent is ever a way to a shell, and MegaNet is never told a secret of the Pi's —
 it holds public keys, and the Pi fetches them.
 
+**The terminal (0.26) does not change that.** The Pi's own screen, the dashboard and Flood-Net can
+each open a terminal ([terminal.md](terminal.md)) — the dashboard and Flood-Net only once the owner
+turns it on at the Pi — but a terminal is a login prompt: it asks for an account on the Pi and that
+account's own password, as the console does. The web page's password and a Flood-Net sign-in get as
+far as the prompt and no further. Every terminal session is written down.
+
 ## Day to day
 
 ```sh

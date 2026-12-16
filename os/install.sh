@@ -200,7 +200,7 @@ install -m 0644 "$F/systemd/rpi-alert.service" "$F/systemd/rpi-alert-boot-config
 # Over-the-air updates: the installer the web page starts, and the nightly timer
 # (off until turned on in Overview → This Pi → System and updates or with auto_update = on in
 # rpi-alert.conf; an upgrade leaves it as it was).
-install -m 0644 "$F/systemd/rpi-alert-update.service" "$F/systemd/rpi-alert-update-auto.service" "$F/systemd/rpi-alert-update-auto.timer" /etc/systemd/system/
+install -m 0644 "$F/systemd/rpi-alert-update.service" "$F/systemd/rpi-alert-update@.service" "$F/systemd/rpi-alert-update-auto.service" "$F/systemd/rpi-alert-update-auto.timer" /etc/systemd/system/
 # SSH keys fetched from GitHub and MegaNet, refreshed hourly (rpi-alert-access).
 install -m 0644 "$F/systemd/rpi-alert-access.service" "$F/systemd/rpi-alert-access.timer" /etc/systemd/system/
 [ "$KIOSK" = 1 ] && install -m 0644 "$F/systemd/rpi-alert-kiosk.service" /etc/systemd/system/

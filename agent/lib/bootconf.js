@@ -44,6 +44,9 @@
 //   gps_bluetooth = 58:A8:39:01:93:61 a Bluetooth GPS (an Emlid Reach with its position output
 //   gps_bluetooth_pin = 123456        set to Bluetooth, NMEA): paired, kept connected, and read
 //                                     as /dev/rpi-alert-gps; gps_bluetooth = off removes it
+//   web_terminal = off                private: the web page has a terminal (after its login) for
+//                                     callers on a private network; off: only the Pi's own screen
+//   remote_terminal = no              yes: Flood-Net's administrators may open a terminal here
 //   remote_management = manage        what MegaNet's Base Stations tab may do: manage | report | off
 //   hotspot = auto                    the Pi's own Wi-Fi network when it has no other: auto | on | off
 //   hotspot_ssid = Mt Mee survey      its name (RPi-ALERT-<host> if absent)
@@ -242,6 +245,14 @@ function toPatch(kv) {
         if (['full', 'network', 'off'].includes(m)) set('recover.mode', m); else notes.push('self_recovery: full, network or off');
         break;
       }
+      case 'web_terminal': case 'terminal': {
+        const m = yes(v) ? 'private' : no(v) ? 'off' : String(v).trim().toLowerCase();
+        if (m === 'private' || m === 'off') set('web.terminal', m); else notes.push(k + ': private (yes) or off — not changed');
+        break;
+      }
+      case 'remote_terminal': case 'meganet_terminal': case 'floodnet_terminal':
+        if (yes(v) || no(v)) set('remote.terminal', yes(v)); else notes.push(k + ': yes or no — not changed');
+        break;
       case 'hotspot_ssid': case 'hotspot_name': set('hotspot.ssid', v.trim()); break;
       case 'hotspot_password': set('hotspot.password', v.trim()); break;
       case 'survey': case 'survey_name': if (!no(v)) system.survey = Object.assign(system.survey || {}, { name: v.trim() }); break;

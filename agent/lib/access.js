@@ -411,6 +411,12 @@ function sshdTest(flag) {
     tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'rpa-hk-'));
     if (run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', tmp + '/hk']).ok) args.push('-h', tmp + '/hk');
   }
+  // /run/sshd is ssh.service's own RuntimeDirectory, so while the service is
+  // stopped every check fails with "Missing privilege separation directory"
+  // and hides the real fault. Root makes it, as the service would.
+  if (!fs.existsSync('/run/sshd') && typeof process.getuid === 'function' && process.getuid() === 0) {
+    try { fs.mkdirSync('/run/sshd', { mode: 0o755 }); } catch (_) {}
+  }
   const r = run(bin, args);
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
   return r;
@@ -521,9 +527,41 @@ function serviceState() {
   return { enabled, active };
 }
 
+// Why SSH is not running, in words a person can act on: what sshd says of its
+// configuration, then the service's last lines. Empty when it is running.
+function sshWhy() {
+  if (!sshdBin()) return 'no SSH server is installed (apt install openssh-server)';
+  const lines = [];
+  const t = sshdTest('-t');
+  if (!t.ok) lines.push('sshd -t: ' + (t.err || t.out || 'failed').trim().slice(0, 300));
+  const j = run('journalctl', ['-u', 'ssh.service', '-n', '8', '--no-pager', '-o', 'cat']);
+  const tail = (j.out || '').trim();
+  if (tail) lines.push(tail.slice(-800));
+  return lines.join('\n') || 'ssh.service is not running, and says nothing about why';
+}
+
+// Turn SSH on, mending what has stopped it before on these Pis: no host keys
+// (an image copied before its first boot), no /run/sshd, a service systemd
+// gave up on after failing too fast. 'repair' is the same with the switch
+// already on. Says why when it still will not start.
 function setSsh(on) {
-  const r = run('systemctl', [on ? 'enable' : 'disable', '--now', 'ssh.service']);
-  return r.ok ? { ok: true } : { ok: false, error: r.err };
+  if (on === false) {
+    const r = run('systemctl', ['disable', '--now', 'ssh.service']);
+    return r.ok ? { ok: true } : { ok: false, error: r.err };
+  }
+  const steps = [];
+  const have = ['ed25519', 'ecdsa', 'rsa'].some(t => fs.existsSync('/etc/ssh/ssh_host_' + t + '_key'));
+  if (!have && run('ssh-keygen', ['-A']).ok) steps.push('made the Pi\'s host keys');
+  if (!fs.existsSync('/run/sshd')) {
+    try { fs.mkdirSync('/run/sshd', { mode: 0o755 }); steps.push('made /run/sshd'); } catch (_) {}
+  }
+  run('systemctl', ['reset-failed', 'ssh.service']);
+  const r = run('systemctl', ['enable', '--now', 'ssh.service']);
+  if (!r.ok) run('systemctl', ['restart', 'ssh.service']);
+  const active = run('systemctl', ['is-active', 'ssh.service']).out.trim() === 'active'
+    || run('systemctl', ['is-active', 'ssh.socket']).out.trim() === 'active';
+  if (!active) return { ok: false, steps, error: 'SSH still will not start. ' + sshWhy() };
+  return { ok: true, steps };
 }
 
 // ── what the web page, the CLI and MegaNet are shown ─────────────────────────
@@ -540,7 +578,8 @@ function status() {
   return {
     account: { name: ACCOUNT, exists: !!acct, password: acct ? shadowState(ACCOUNT) : null,
       sudo: fs.existsSync('/etc/sudoers.d/rpi-alert-maint'), keys: keys.length },
-    ssh: Object.assign({ enabled: svc.enabled, active: svc.active }, sshdEffective() || { installed: false }),
+    ssh: Object.assign({ enabled: svc.enabled, active: svc.active }, sshdEffective() || { installed: false },
+      svc.enabled && !svc.active ? { why: sshWhy() } : {}),
     policy: { meganetKeys: policy.meganetKeys, github: policy.github, from: policy.from, passwordLogin: policy.passwordLogin },
     keys,
     sources: {
@@ -614,6 +653,6 @@ function replaceLocalKeys(lines) {
 module.exports = {
   ACCOUNT, DIR, STATE, DROPIN, FILES, PRIVATE_FROM, KEY_TYPES,
   parseKey, parseKeys, fingerprintOf, defaultPolicy, policyErrors, loadPolicy, savePolicy, render, dropinText, listed,
-  sync, applyDropin, sshdTest, ensureAccount, setAccountPassword, setSsh, status, setPolicy,
+  sync, applyDropin, sshdTest, sshWhy, ensureAccount, setAccountPassword, setSsh, status, setPolicy,
   addLocalKeys, removeLocalKey, replaceLocalKeys, readLocal, GITHUB_USER,
 };

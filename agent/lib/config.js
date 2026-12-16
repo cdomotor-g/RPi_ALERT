@@ -52,6 +52,7 @@ const REMOTE_MODES = ['manage', 'report', 'off'];
 const HOTSPOT_MODES = ['auto', 'on', 'off'];
 const RECOVER_MODES = ['full', 'network', 'off'];
 const LOGIN_MODES = ['settings', 'all'];
+const TERMINAL_MODES = ['off', 'private'];
 // A name the dashboard may be asked for by (web.hosts): a DNS name, as a
 // browser sends it in Host.
 const HOST_NAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
@@ -182,7 +183,12 @@ function defaults() {
     //                 and its caller's address is the one the proxy saw.
     //   requireLogin  settings: looking needs no password, the settings do.
     //                 all: nothing is read without one.
-    web: { port: 80, passwordHash: '', bind: '', hosts: [], behindProxy: false, requireLogin: 'settings' },
+    //   terminal      off: no terminal on this page from another machine; private:
+    //                 one, after the page's login, for a caller on the home or
+    //                 office network only (10.x, 172.16–31.x, 192.168.x, fe80::,
+    //                 fd…). The Pi's own screen always has one. Either way the
+    //                 terminal asks for a Linux account and its own password.
+    web: { port: 80, passwordHash: '', bind: '', hosts: [], behindProxy: false, requireLogin: 'settings', terminal: 'off' },
     kiosk: { mode: 'auto' },
     system: { timezone: '' },
     // MegaNet's Base Stations tab (lib/remote.js). The base station checks in
@@ -194,7 +200,10 @@ function defaults() {
     //   report  health only; anything asked is refused
     //   off     nothing
     // Only this base station can change it: MegaNet cannot widen its own reach.
-    remote: { mode: 'manage', idleS: 60 },
+    // terminal: Flood-Net's administrators may open a terminal on this Pi
+    // (through floodwarning.net; it still asks for a Linux login). Off unless
+    // turned on here, on the Pi.
+    remote: { mode: 'manage', idleS: 60, terminal: false },
     // The Pi's own Wi-Fi network, for a phone to open the dashboard where there
     // is no other (lib/hotspot.js): auto — after three minutes with no network,
     // giving way to one the moment it appears; on; off. The name is
@@ -368,12 +377,14 @@ function validate(c) {
   need(hostsOk(w.hosts), 'web.hosts: a list of up to ' + MAX_WEB_HOSTS + ' host names, such as ["bs01.council.example"]');
   need(typeof w.behindProxy === 'boolean', 'web.behindProxy: true or false');
   need(LOGIN_MODES.includes(w.requireLogin), 'web.requireLogin: one of ' + LOGIN_MODES.join(', '));
+  need(TERMINAL_MODES.includes(w.terminal), 'web.terminal: one of ' + TERMINAL_MODES.join(', '));
   need(KIOSK_MODES.includes((c.kiosk || {}).mode), 'kiosk.mode: one of ' + KIOSK_MODES.join(', '));
   const tz = (c.system || {}).timezone;
   need(tz === '' || /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz), 'system.timezone: e.g. Australia/Brisbane');
   const rm = c.remote || {};
   need(REMOTE_MODES.includes(rm.mode), 'remote.mode: one of ' + REMOTE_MODES.join(', '));
   need(Number.isInteger(rm.idleS) && rm.idleS >= 30 && rm.idleS <= 900, 'remote.idleS: 30–900 seconds');
+  need(typeof rm.terminal === 'boolean', 'remote.terminal: true or false');
   need(RECOVER_MODES.includes((c.recover || {}).mode), 'recover.mode: one of ' + RECOVER_MODES.join(', '));
   return errs;
 }

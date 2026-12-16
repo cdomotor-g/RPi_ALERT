@@ -45,10 +45,10 @@ async function main() {
     case 'ensure-account': return out(access.ensureAccount());
     case 'set': {
       if (a === 'ssh') {
-        if (!['on', 'off'].includes(b)) fail('set ssh on|off');
-        const r = access.setSsh(b === 'on');
-        if (!r.ok) fail(r.error, 1);
-        return out({ ok: true, ssh: b });
+        if (!['on', 'off', 'repair'].includes(b)) fail('set ssh on|off|repair');
+        const r = access.setSsh(b !== 'off');
+        if (!r.ok) { out({ ok: false, ssh: b, steps: r.steps || [], error: r.error }); process.exit(1); }
+        return out({ ok: true, ssh: b, steps: r.steps || [] });
       }
       let p;
       try { p = access.setPolicy(a, b); } catch (e) { fail(e.message); }

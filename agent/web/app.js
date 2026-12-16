@@ -1888,6 +1888,27 @@ function bindUpdates() {
       followUpdate();
     } catch (e) { flash($('#f-system'), e.message, false); }
   });
+  $('#update-pick').addEventListener('toggle', async (e) => {
+    if (!e.target.open) return;
+    const sel = $('#update-ref');
+    try {
+      const r = await api('/api/system/update/releases');
+      if (!r.ok) { sel.innerHTML = '<option value="">' + esc(r.error || 'could not read the releases') + '</option>'; return; }
+      sel.innerHTML = r.releases.map(x => '<option value="' + esc(x.tag) + '"' + (x.offered ? '' : ' disabled') + '>' + esc(x.tag
+        + (x.tag === 'v' + r.current ? ' — this one' : '') + (x.pre ? ' (pre-release)' : '') + (x.at ? ' · ' + x.at.slice(0, 10) : '') + (x.why ? ' — ' + x.why : '')) + '</option>').join('')
+        || '<option value="">No releases found</option>';
+    } catch (err) { sel.innerHTML = '<option value="">' + esc(err.message) + '</option>'; }
+  });
+  $('#update-ref-go').addEventListener('click', async () => {
+    const ref = $('#update-ref').value;
+    if (!ref) return;
+    if (!confirm('Install RPi ALERT ' + ref + ' now? The agent restarts on it, and the version before is put back if it does not start.')) return;
+    try {
+      await api('/api/system/update/install', { method: 'POST', body: { ref } });
+      $('#update-state').textContent = 'Installing ' + ref + '…';
+      followUpdate();
+    } catch (e) { flash($('#f-system'), e.message, false); }
+  });
   $('#update-auto').addEventListener('change', async (e) => {
     const on = e.target.checked;
     try { await api('/api/system/update/auto', { method: 'POST', body: { on } }); flash($('#f-system'), 'Automatic updates ' + (on ? 'on' : 'off') + '.', true); }
@@ -1953,6 +1974,7 @@ function renderAccess(a) {
   rows.push(['SSH', esc((ssh.active ? 'on' : ssh.enabled ? 'on (starting)' : 'off') + (ssh.port ? ', port ' + ssh.port : '')
     + (ssh.passwordLogin === true ? ' · passwords accepted' : ssh.passwordLogin === false ? ' · keys only' : ''))
     + (ssh.passwordLogin && !(a.keys || []).length ? ' <span class="dim">— add a key, then turn password login off</span>' : '')]);
+  if (ssh.why) rows.push(['Why SSH is not running', '<pre class="mono small wrap">' + esc(ssh.why) + '</pre><span class="dim">Repair SSH below tries the usual fixes.</span>']);
   rows.push(['The alert account', !acct.exists ? '<span class="status bad">missing — reinstall, or sudo rpi-alert-access ensure-account</span>'
     : esc((acct.password === 'set' ? 'has a password (the console' + (ssh.passwordLogin ? ' and SSH' : '') + ')' : 'no password — keys only') + (acct.sudo ? ' · may use sudo' : '') + ' · ' + (acct.keys || 0) + ' key' + (acct.keys === 1 ? '' : 's'))]);
   if ((a.logins || []).length) rows.push(['Accounts that can log in', esc(a.logins.map(loginText).join(' · '))]);
@@ -2002,6 +2024,7 @@ function bindRemote() {
   $('#acc-from').addEventListener('change', (e) => accessSet({ set: 'from', value: e.target.value },
     e.target.value === 'any' ? 'Let keys fetched from GitHub and Flood-Net work from any address, not only private networks?' : null));
   $('#acc-sync').addEventListener('click', () => accessSet({ sync: true }));
+  $('#acc-repair').addEventListener('click', () => accessSet({ set: 'ssh', value: 'repair' }));
 }
 
 function showTab(t) {
@@ -2014,6 +2037,7 @@ function showTab(t) {
   if (t === 'readings') renderReadings();
   if (t === 'bursts') loadRecordings();
   if (t === 'requests') renderRemote();
+  if (t === 'term') loadTerminal();
   if (t === 'log') api('/api/log?n=300').then(r => { S.logLines = r.lines; renderLog(); }).catch(() => {});
   if (t === 'dash' || t === 'bursts') renderCharts(true);
 }
@@ -2045,6 +2069,7 @@ window.addEventListener('resize', debounce(() => renderCharts(true), 200));
 
 (async function init() {
   wireSettings();
+  wireTerminal();
   wireSurvey();
   await refresh();
   // Read at once where no password is asked (this Pi's own screen, or logged

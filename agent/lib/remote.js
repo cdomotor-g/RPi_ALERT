@@ -23,7 +23,10 @@
 // or these settings themselves, so MegaNet cannot widen its own reach; restart
 // a receiver, the agent or the Pi; look for receivers; send what is queued;
 // check for, install and schedule updates; the last lines of the log. No
-// shell, no files, no SSH keys, nothing secret in either direction. Anything
+// files, no SSH keys, nothing secret in either direction, and no shell — but
+// for a terminal the owner turns on at the Pi itself (remote.terminal, off by
+// default), which still asks for a Linux account and its own password
+// (lib/terminal.js). Anything
 // asked is done once (MegaNet hands a request over once) and written in this
 // Pi's log and on its web page.
 //
@@ -43,6 +46,7 @@ const logm = require('./log');
 const system = require('./system');
 const { defaults, merge } = require('./config');
 const pkg = require('../package.json');
+const terminal = require('./terminal');
 
 const FULL_MS = 15 * 60 * 1000;      // the whole status, at least this often
 const SLOW_MS = 15 * 60 * 1000;      // update and SSH state, asked of root this often
@@ -210,6 +214,17 @@ const VERBS = {
     await priv('update-auto', a.on ? 'on' : 'off');
     r.slowAt = 0; r.wantFull = true;
     return { result: 'automatic updates ' + (a.on ? 'on' : 'off') };
+  } },
+  // A terminal for an administrator (lib/terminal.js): only when the owner
+  // turned remote.terminal on at the Pi, and it still asks for a Linux login.
+  'terminal.open': { label: 'open a terminal', run: async (r, a) => {
+    const sid = String(a.sid || ''), key = String(a.key || ''), by = a.by === undefined ? '' : String(a.by).slice(0, 200);
+    if (!/^[0-9a-f]{32}$/.test(sid) || !/^[A-Za-z0-9_-]{32,64}$/.test(key)) throw new Error('sid: 32 hex digits; key: 32–64 letters, digits, - or _');
+    const origin = terminal.relayOrigin(r.agent.config.get().meganet.endpoints);
+    if (!origin) throw new Error('no Flood-Net site to carry the terminal (meganet.endpoints holds only Supabase)');
+    const t = r.agent.terminals.open('meganet', { by: by || 'a Flood-Net administrator', address: new URL(origin).host, owner: 'meganet:' + sid });
+    terminal.relay(t, { origin, sid, key, log: r.log });
+    return { result: { open: true, note: 'a login prompt is waiting — log in with an account on this Pi and its own password' } };
   } },
   'access.sync': { label: 'fetch its SSH keys again', run: async (r) => {
     await priv('access-sync');
@@ -418,7 +433,7 @@ class Remote extends EventEmitter {
       audio: { mode: c.audio.enabled ? c.audio.mode : 'off', device: c.audio.device },
       update: this.slow.update,
       access: accessOf(this.slow.access),
-      remote: { mode: c.remote.mode, idle_s: c.remote.idleS },
+      remote: { mode: c.remote.mode, idle_s: c.remote.idleS, terminal: !!c.remote.terminal, terminal_ok: !!terminal.relayOrigin(c.meganet.endpoints) },
       // What it does by itself when it loses touch, and the last few times it did (lib/keeper.js).
       recovery: a.keeper ? a.keeper.brief() : undefined,
       config: remoteConfig(c),
@@ -607,7 +622,7 @@ class Remote extends EventEmitter {
   // For the web page and `rpi-alert remote`.
   statusForPage() {
     const c = this.cfg.get();
-    return Object.assign({ mode: c.remote.mode, idleS: c.remote.idleS }, this.st, { history: this.history.slice(0, 10) });
+    return Object.assign({ mode: c.remote.mode, idleS: c.remote.idleS, terminal: !!c.remote.terminal }, this.st, { history: this.history.slice(0, 10) });
   }
 }
 
