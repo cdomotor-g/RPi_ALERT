@@ -2068,9 +2068,12 @@ window.addEventListener('hashchange', route);
 window.addEventListener('resize', debounce(() => renderCharts(true), 200));
 
 (async function init() {
-  wireSettings();
-  wireTerminal();
-  wireSurvey();
+  // One part that fails to wire must not keep the rest of the page from
+  // loading (0.26.0's Terminal did: called before its script had loaded, it
+  // stopped everything here and the page sat on "connecting…").
+  for (const wire of [wireSettings, () => wireTerminal(), wireSurvey]) {
+    try { wire(); } catch (e) { console.error(e); }
+  }
   await refresh();
   // Read at once where no password is asked (this Pi's own screen, or logged
   // in): the folds' lines and forms are filled. Elsewhere, a fold opened asks.

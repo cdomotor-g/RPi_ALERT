@@ -230,3 +230,32 @@ test('the root helper knows the new verbs and refuses an old release', () => {
   assert.equal(spawnSync('python3', ['-m', 'py_compile', pty]).status, 0);
   assert.ok(fs.statSync(pty).mode & 0o100, 'rpi-alert-pty is executable');
 });
+
+// 0.26.0 shipped with app.js's start-up calling wireTerminal() before
+// terminal.js had loaded: the page stopped there and sat on "connecting…".
+// Every function the dashboard's start-up calls must be declared in app.js
+// or in a script the page loads before it.
+test('the dashboard starts up with every function it calls already loaded', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const web = path.join(__dirname, '..', 'web');
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+  const at = scripts.indexOf('app.js');
+  assert.ok(at >= 0, 'index.html loads app.js');
+  const declared = new Map();
+  for (const [i, s] of scripts.entries()) {
+    const file = path.join(web, s);
+    if (!fs.existsSync(file)) continue;
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm)) declared.set(m[1], i);
+  }
+  const app = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
+  const init = app.slice(app.lastIndexOf('(async function init()'));
+  assert.ok(init.length > 20, 'app.js has its start-up');
+  for (const m of init.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
+    if (!declared.has(m[1])) continue;
+    assert.ok(declared.get(m[1]) <= at, m[1] + ' is called at start-up but declared in ' + scripts[declared.get(m[1])] + ', which loads after app.js');
+  }
+  // And the same for code that runs as app.js loads, outside any function.
+  assert.ok(scripts.indexOf('terminal.js') < at, 'terminal.js loads before app.js');
+});
