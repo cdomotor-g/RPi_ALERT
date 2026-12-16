@@ -35,5 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck
-      # os/libexec's release signing helpers are Node, not shell.
-      - run: shellcheck os/install.sh os/bootstrap.sh $(find os/libexec -type f ! -name '*.js') build/build-image.sh os/files/profile/rpi-alert.sh agent/scripts/*.sh
+      # os/libexec holds shell, Node (the release signing helpers) and Python
+      # (rpi-alert-pty, the terminal's helper): shellcheck reads only the files
+      # whose first line names a shell, and Python gets its own syntax check.
+      - run: shellcheck os/install.sh os/bootstrap.sh $(grep -lE '^#!.*/(ba|da|k)?sh' $(git ls-files os/libexec)) build/build-image.sh os/files/profile/rpi-alert.sh agent/scripts/*.sh
+      - run: python3 -m py_compile $(grep -lE '^#!.*python' $(git ls-files os/libexec))
