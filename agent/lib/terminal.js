@@ -199,7 +199,10 @@ class Terminals {
   }
 
   open(source, ctx) {
-    ctx = ctx || {};
+    ctx = Object.assign({}, ctx);
+    // `by` is text a person chose (an administrator's display name): one line, no control characters,
+    // so it cannot forge a line in the log, the history or a transcript's header.
+    if (ctx.by) ctx.by = String(ctx.by).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, 200);
     const why = this.refusal(source, ctx);
     if (why) throw Object.assign(new Error(why), { status: 403 });
     if (!this.available()) throw Object.assign(new Error('the system helper is not installed (a development machine?)'), { status: 501 });

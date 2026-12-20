@@ -259,3 +259,9 @@ test('the dashboard starts up with every function it calls already loaded', () =
   // And the same for code that runs as app.js loads, outside any function.
   assert.ok(scripts.indexOf('terminal.js') < at, 'terminal.js loads before app.js');
 });
+
+test('the name of who opened a terminal is one clean line', (t) => {
+  const { terms } = rig(t, { remote: { terminal: true } });
+  const s = terms.open('meganet', { by: 'a\nWARN [x] forged\r\u0007line', owner: 'meganet:y' });
+  assert.equal(s.by, 'a WARN [x] forged line');
+});
