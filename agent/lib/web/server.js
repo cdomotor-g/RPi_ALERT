@@ -284,11 +284,13 @@ class WebServer {
       if ((e.code === 'EACCES' || e.code === 'EADDRINUSE') && this.port !== 8080 && want !== 8080) {
         this.log.warn('cannot listen on port ' + want + ' (' + e.code + ') — using 8080 instead');
         this.port = 8080;
+        if (this.agent.dashboard) this.agent.dashboard.port = 8080;
         listen(8080);
       } else this.log.error('web server: ' + e.message);
     });
     this.port = want;
     listen(want, () => {
+      if (this.agent.dashboard) this.agent.dashboard.port = this.port;
       const at = (h) => 'http://' + h + (this.port === 80 ? '' : ':' + this.port) + '/';
       if (!bind) return this.log.info('dashboard on ' + at(require('node:os').hostname() + '.local'));
       this.log.info('dashboard on ' + at('127.0.0.1') + ' — this machine' + (bind === '127.0.0.1' ? ' only' : ', and ' + bind) + ' (web.bind)');
@@ -541,6 +543,17 @@ class WebServer {
     // status, the readings, the graphs, the live stream or the station search
     // just below, which answer anyone otherwise. (The page itself is no
     // secret: it is the same in every copy of RPi ALERT, and holds no data.)
+    // The page says it finished starting, and how many errors it met (0.29):
+    // the dashboard check a beta station runs on itself (lib/betacheck.js).
+    // Only the count and a short message are kept, nothing about the browser.
+    if (p === '/api/page/started' && req.method === 'POST') {
+      const d = a.dashboard || (a.dashboard = { port: this.port, page: null });
+      if (!d.page || Date.now() - d.page.at >= 60 * 1000 || (Number(body.errors) > 0 && !d.page.errors)) {
+        const n = Math.max(0, Math.min(99, Math.round(Number(body.errors) || 0)));
+        d.page = { at: Date.now(), errors: n, what: n ? String(body.what || '').replace(/\s+/g, ' ').slice(0, 120) : '', local };
+      }
+      return this.json(res, 200, { ok: true });
+    }
     if (all && needAuth()) return;
 
     if (p === '/api/status' && req.method === 'GET') {

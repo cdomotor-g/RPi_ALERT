@@ -407,6 +407,12 @@ class Remote extends EventEmitter {
     if (!force && Date.now() - this.slowAt < SLOW_MS) return;
     this.slowAt = Date.now();
     const [update, access] = await Promise.all([system.updateStatus().catch(() => null), system.accessStatus().catch(() => null)]);
+    // On the beta channel the station checks itself (lib/betacheck.js) and the
+    // answer goes with its update status, for Flood-Net's Promote.
+    if (update && update.channel === 'beta' && this.agent.betaCheck) {
+      const checks = await this.agent.betaCheck.run().catch(() => null);
+      if (checks) update.checks = checks;
+    }
     this.slow = { update, access };
   }
 

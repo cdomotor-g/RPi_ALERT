@@ -171,6 +171,14 @@ System and updates → *Take beta releases too*. It cannot be turned on from Flo
 which stations are on it. `rpi-alert-update --check --channel beta` looks on the beta channel once,
 whatever the station is set to.
 
+A station on the beta channel also **checks itself** (0.29): every 15 minutes it asks whether it has
+decoded anything since this version started, whether Flood-Net took what it sent, whether this
+version's own updater still finds the releases on GitHub (asked every 6 hours), and whether its
+dashboard is served and a browser finished starting the page without an error. Each is *pass*,
+*fail* or *not yet*, and goes to Flood-Net with the station's status, where the Base Stations tab
+shows them beside *Promote*. Open the dashboard in a browser once after an update to finish the
+last check.
+
 Pis on 0.3.0 or earlier have no install button yet: install this once over SSH
 (`ssh = on` in `rpi-alert.conf` turns SSH on), and from then on the web page does it.
 

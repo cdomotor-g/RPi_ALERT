@@ -31,6 +31,7 @@ const { Hotspot } = require('./hotspot');
 const { Keeper } = require('./keeper');
 const { History } = require('./history');
 const { Heard } = require('./heard');
+const { BetaCheck } = require('./betacheck');
 const { Recorder } = require('./recorder');
 const { Stations } = require('./stations');
 const { Audio } = require('./audio');
@@ -93,6 +94,11 @@ class Agent extends EventEmitter {
     this.bursts = [];
     this.counts = { readings: 0, alert: 0, alert2: 0, receptions: 0 };
     this.startedAt = Date.now();
+    // For the checks a beta station runs on itself (lib/betacheck.js): when it
+    // last decoded anything, and the dashboard's port and last page start.
+    this.heardAt = null;
+    this.dashboard = { port: null, page: null };
+    this.betaCheck = new BetaCheck(this);
     this.kiosk = { running: null, display: false, lastAction: 0, error: '' };
     this.timers = [];
     this.sdrCost = null;        // what a channel's decoder costs this Pi at each window (lib/devices/sdr-bench.js)
@@ -180,6 +186,7 @@ class Agent extends EventEmitter {
   // ── from the devices ──────────────────────────────────────────────────────
 
   deviceReading(session, r) {
+    this.heardAt = Date.now();
     const now = this.clock.now();
     const trusted = this.clock.trusted();
     const ts = r.ts != null ? r.ts : (trusted ? now : null);

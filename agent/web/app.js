@@ -2286,12 +2286,25 @@ $$('.tabs button').forEach(b => b.addEventListener('click', () => { location.has
 window.addEventListener('hashchange', route);
 window.addEventListener('resize', debounce(() => renderCharts(true), 200));
 
+// The page's start-up errors, for the dashboard check a beta station runs on
+// itself (lib/betacheck.js): the count and the first message go to the Pi
+// when init() ends, and nothing else.
+const pageStart = { errors: 0, what: '' };
+function startError(e) { pageStart.errors++; if (!pageStart.what) pageStart.what = String((e && e.message) || e || '').slice(0, 120); }
+window.addEventListener('error', (ev) => { if (!pageStart.sent) startError(ev.error || ev.message); });
+function sayStarted() {
+  if (pageStart.sent) return;
+  pageStart.sent = true;
+  fetch('/api/page/started', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+    body: JSON.stringify({ errors: pageStart.errors, what: pageStart.what }) }).catch(() => {});
+}
+
 (async function init() {
   // One part that fails to wire must not keep the rest of the page from
   // loading (0.26.0's Terminal did: called before its script had loaded, it
   // stopped everything here and the page sat on "connecting…").
   for (const wire of [wireSettings, () => wireTerminal(), wireSurvey]) {
-    try { wire(); } catch (e) { console.error(e); }
+    try { wire(); } catch (e) { console.error(e); startError(e); }
   }
   await refresh();
   // Read at once where no password is asked (this Pi's own screen, or logged
@@ -2303,4 +2316,4 @@ window.addEventListener('resize', debounce(() => renderCharts(true), 200));
   connectEvents();
   route();
   setInterval(() => renderCharts(), 15000);
-})();
+})().then(sayStarted, (e) => { console.error(e); startError(e); sayStarted(); });
