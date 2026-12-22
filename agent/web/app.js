@@ -821,22 +821,30 @@ function renderNf(box, d) {
 // The Pi itself (0.27): one chart, two lanes on one time axis. Its health,
 // temperature on the left in °C and load and memory on the right in %, with
 // every core busy dashed at 100 %; under it the packets that came in, a bar a
-// few minutes: decoded from a station in Flood-Net's list, decoded from one
-// not in it (lighter), and bursts that did not decode (red). A point a minute
-// from the agent's history (lib/history.js), kept through restarts.
+// few minutes: every message (reading) decoded from a station in Flood-Net's
+// list, every one from a station not in it (lighter), and bursts that decoded
+// nothing (red). Messages, not bursts, because a burst can carry two or three
+// (a repeater's), and messages are what Flood-Net's totals count. The bursts
+// heard on air are a figure beside the chart. A point a minute from the
+// agent's history (lib/history.js), kept through restarts.
 const PKT = [
-  ['known', 'from a station in Flood-Net\'s list', '--ok', 1],
-  ['unknown', 'from a station not in the list', '--ok', 0.42],
-  ['unchecked', 'decoded before 0.27, station not counted', '--dim', 0.55],
-  ['failed', 'bursts that did not decode', '--bad', 0.8],
+  ['known', 'messages from a station in Flood-Net\'s list', '--ok', 1],
+  ['unknown', 'messages from a station not in the list', '--ok', 0.42],
+  ['unchecked', 'messages from before this version, station not checked', '--dim', 0.55],
+  ['failed', 'bursts that decoded nothing', '--bad', 0.8],
 ];
-// Every receiver's rows as [t, known, unknown, unchecked, failed].
+// Every receiver's rows as [t, known, unknown, unchecked, failed, bursts]. A
+// row seven long (0.31 on) counts each of them itself. An older row has only
+// its readings to count messages by, and its failed bursts are worked out: in
+// 0.28 to 0.30 known and unknown were one a burst, so bursts less those; before
+// that, bursts less readings (an undercount, a burst can carry several).
 function packetRows() {
   const out = [];
   for (const r of S.hist.rx.values()) for (const p of r.rows) {
-    const known = p.length > 4 ? p[4] || 0 : 0, unknown = p.length > 5 ? p[5] || 0 : 0;
-    const unchecked = p.length > 4 ? 0 : p[2] || 0, dec = known + unknown + unchecked;
-    out.push([p[0], known, unknown, unchecked, p[1] > 0 ? Math.max(0, p[1] - dec) : 0]);
+    const bursts = p[1] || 0;
+    if (p.length >= 7) { out.push([p[0], p[4] || 0, p[5] || 0, 0, p[6] || 0, bursts]); continue; }
+    const per = p.length >= 6 ? (p[4] || 0) + (p[5] || 0) : p[2] || 0;
+    out.push([p[0], 0, 0, p[2] || 0, bursts > 0 ? Math.max(0, bursts - per) : 0, bursts]);
   }
   return out;
 }
@@ -860,12 +868,15 @@ function renderPi() {
   const sums = [0, 0, 0, 0];
   for (const r of rows) if (r[0] >= t0 && r[0] <= t1) for (let i = 0; i < 4; i++) sums[i] += r[i + 1];
   const pin = sums.reduce((a, b) => a + b, 0);
+  let onAir = 0;
+  for (const r of rows) if (r[0] >= t0 && r[0] <= t1) onAir += r[5];
   const now = [];
   now.push([sy.tempC != null ? 'Temperature ' + sy.tempC + ' °C' : 'Temperature not reported', hot(sy.tempC)]);
   now.push(['Load ' + (sy.load ? loadPct(sy.load[0]) + ' % of ' + cores + ' cores' : '—'), '--accent']);
   now.push(['Memory ' + (memPct != null ? memPct + ' %' : '—'), '--alert2']);
   const pnow = [['In ' + pin, '--text']];
   PKT.forEach(([k, , cc, a], i) => { if (sums[i] || k !== 'unchecked') pnow.push([[ 'known', 'unknown', 'older', 'did not decode'][i] + ' ' + sums[i], a < 1 ? Charts.alpha(cc, Math.max(a, 0.7)) : cc]); });
+  pnow.push(['· bursts on air ' + onAir, '--dim']);
   TimePlot.draw(c, { t0, t1, lanes: [
     { weight: 1.25, title: 'Health', now, axes: [
       { side: 'left', min: tLo, max: tHi, step: tHi - tLo > 40 ? 20 : 10, fmt: v => v + '°', color: '--ok',
@@ -876,7 +887,7 @@ function renderPi() {
         refs: [{ v: 100, color: '--accent', label: 'every core busy' }] },
     ] },
     { weight: 1, title: 'Packets in', now: pnow, axes: [],
-      stacks: { bin, rows, colors: PKT.map(([, , cc, a]) => a < 1 ? Charts.alpha(cc, a) : cc) } },
+      stacks: { bin, rows: rows.map(r => r.slice(0, 5)), colors: PKT.map(([, , cc, a]) => a < 1 ? Charts.alpha(cc, a) : cc) } },
   ] });
   TimePlot.wire(c, {
     zoom: (a, b) => setZoom([a, b]),
@@ -888,11 +899,12 @@ function renderPi() {
       if (best && Math.abs(best[0] - t) < Math.max(3 * MIN, (t1 - t0) / 80)) {
         lines.push(Charts.hhmm(best[0]) + (best[1] != null ? ' · ' + best[1] + ' °C' : '') + (best[2] != null ? ' · load ' + loadPct(best[2]) + ' %' : '') + (best[3] != null ? ' · memory ' + best[3] + ' %' : ''));
       }
-      const b0 = Math.floor(t / bin) * bin, a = [0, 0, 0, 0];
-      for (const r of rows) if (r[0] >= b0 && r[0] < b0 + bin) for (let i = 0; i < 4; i++) a[i] += r[i + 1];
-      const n = a.reduce((x, y) => x + y, 0);
+      const b0 = Math.floor(t / bin) * bin, a = [0, 0, 0, 0, 0];
+      for (const r of rows) if (r[0] >= b0 && r[0] < b0 + bin) for (let i = 0; i < 5; i++) a[i] += r[i + 1];
+      const n = a[0] + a[1] + a[2] + a[3];
       lines.push(Charts.hhmm(b0) + '–' + Charts.hhmm(b0 + bin) + ': ' + (n ? n + ' packets in' : 'no packets'));
       PKT.forEach(([, words], i) => { if (a[i]) lines.push('  ' + a[i] + ' ' + words); });
+      if (a[4]) lines.push('  ' + a[4] + ' bursts heard on air');
       return lines.join('\n');
     },
   });

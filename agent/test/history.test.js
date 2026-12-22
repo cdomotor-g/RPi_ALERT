@@ -45,7 +45,7 @@ test('bursts, readings and the noise floor, a minute at a time for each receiver
 
   const g = h.get(0);
   const by = Object.fromEntries(g.rx.map(r => [r.key, r]));
-  assert.deepEqual(by['stick-b@151.95'].rows, [[100 * MINUTE, 2, 1, -58, 0, 1]]);
+  assert.deepEqual(by['stick-b@151.95'].rows, [[100 * MINUTE, 2, 1, -58, 0, 1, 0]]);
   assert.equal(by['stick-a'].rows[0][3], -51.3, 'the minute\'s floor is the average of its samples');
   assert.equal(by['stick-a'].unit, 'dBFS');
   assert.equal(by['tty-1'].unit, 'dBm');
@@ -57,26 +57,33 @@ test('bursts, readings and the noise floor, a minute at a time for each receiver
   a.removeAllListeners();
 });
 
-test('decoded packets: known or not to Flood-Net, a burst counted once however many readings it carried', () => {
+test('decoded messages: every reading counted, known or not to Flood-Net; failed bursts counted from their outcome', () => {
   const a = fakeAgent();
   const now = 100 * MINUTE;
   const h = new History(a, { now: () => now }).load();
-  a.on('burst', h.onBurst); a.on('reading', h.onReading);
-  for (let i = 0; i < 3; i++) a.emit('burst', { key: 'stick-a', receiver: 'RTL-SDR 1' });
-  // One burst, an ALERT2 packet with two readings, from a listed station.
+  a.on('burst', h.onBurst); a.on('reading', h.onReading); a.on('burst-outcome', h.onOutcome);
+  for (let i = 0; i < 4; i++) a.emit('burst', { key: 'stick-a', receiver: 'RTL-SDR 1' });
+  // One burst a repeater filled with two messages, both from a listed station:
+  // two messages, as Flood-Net counts them, not one.
   a.emit('reading', { receiverKey: 'stick-a', receiver: 'RTL-SDR 1', burstT: 1, burstFirst: true, station: { id: 7, name: 'Vincentia' } });
   a.emit('reading', { receiverKey: 'stick-a', receiver: 'RTL-SDR 1', burstT: 1, burstFirst: false, station: { id: 7, name: 'Vincentia' } });
+  a.emit('burst-outcome', { key: 'stick-a', receiver: 'RTL-SDR 1', read: { readings: 2, copies: 0, shadows: 0, alert2: 0, decoded: true } });
   // One from an address the list does not have (or has only the decoder's name for).
   a.emit('reading', { receiverKey: 'stick-a', receiver: 'RTL-SDR 1', burstT: 2, burstFirst: true, station: { id: null, name: 'x' } });
-  // A Quansheng radio tells no bursts: every reading is a packet.
+  // One that decoded nothing, and one that was only a shadow of a stronger burst.
+  a.emit('burst-outcome', { key: 'stick-a', receiver: 'RTL-SDR 1', read: { readings: 0, copies: 0, shadows: 0, alert2: 0, decoded: false } });
+  a.emit('burst-outcome', { key: 'stick-a', receiver: 'RTL-SDR 1', read: { readings: 0, copies: 0, shadows: 1, alert2: 0, decoded: false } });
+  // A repeat of a reading already heard is decoded, not failed.
+  a.emit('burst-outcome', { key: 'stick-a', receiver: 'RTL-SDR 1', read: { readings: 0, copies: 1, shadows: 0, alert2: 0, decoded: true } });
+  // A Quansheng radio tells no bursts: every reading is a message.
   a.emit('reading', { receiverKey: 'tty-1', receiver: 'Quansheng', station: { id: 3, name: 'Ipswich' } });
   const by = Object.fromEntries(h.get(0).rx.map(r => [r.key, r.rows[0]]));
-  assert.deepEqual(by['stick-a'], [100 * MINUTE, 3, 3, null, 1, 1], 'three bursts, two decoded (one known), so one did not decode');
-  assert.deepEqual(by['tty-1'].slice(4), [1, 0]);
-  // A row saved by 0.26 has no known/unknown: counting into it makes room.
+  assert.deepEqual(by['stick-a'], [100 * MINUTE, 4, 3, null, 2, 1, 1], 'four bursts, three messages (two known), one burst decoded nothing');
+  assert.deepEqual(by['tty-1'].slice(4), [1, 0, 0]);
+  // A row saved before 0.31 is shorter: counting into it makes room.
   h.rx.get('stick-a').rows[0].length = 4;
   a.emit('reading', { receiverKey: 'stick-a', receiver: 'RTL-SDR 1', burstT: 3, burstFirst: true, station: { id: 9 } });
-  assert.deepEqual(h.get(0).rx.find(r => r.key === 'stick-a').rows[0].slice(4), [1, 0]);
+  assert.deepEqual(h.get(0).rx.find(r => r.key === 'stick-a').rows[0].slice(4), [1, 0, 0]);
   a.removeAllListeners();
 });
 
