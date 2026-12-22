@@ -137,6 +137,13 @@ class Heard {
     return i == null ? -1 : i;
   }
 
+  // How one reading reached this Pi: its ALERT2 path where it carries one,
+  // otherwise worked out from the frequency it was heard on (pathOf).
+  pathFor(r) {
+    if (Array.isArray(r.path) && r.path.length) return { how: 'alert2', via: r.path.map(String) };
+    return pathOf(this.index(), this.placeOf(r.station ? r.station.id : null), Number(r.freq_mhz), this.near());
+  }
+
   static keyOf(r) { return r.station && r.station.id != null ? 'st:' + r.station.id : 'aid:' + r.alert_id; }
 
   // One reading, from the agent's 'reading' event.
@@ -161,8 +168,7 @@ class Heard {
     if (r.receiver) rec.receivers[r.receiver] = (rec.receivers[r.receiver] || 0) + 1;
     const f = Number(r.freq_mhz);
     if (Number.isFinite(f)) rec.freqs[f.toFixed(4)] = (rec.freqs[f.toFixed(4)] || 0) + 1;
-    const p = Array.isArray(r.path) && r.path.length ? { how: 'alert2', via: r.path.map(String) }
-      : pathOf(this.index(), this.placeOf(rec.id), f, this.near());
+    const p = this.pathFor(r);
     const label = pathLabel(p);
     rec.paths[label] = (rec.paths[label] || 0) + 1;
     // This hour's count and signal.

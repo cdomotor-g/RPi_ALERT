@@ -373,11 +373,15 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .wfz-main { min-width: 0; }
 .wfz canvas.waterfall.zoom { height: 300px; border-radius: 0 0 0 8px; margin-bottom: 0; }
 .kiosk .wfz canvas.waterfall.zoom { height: 380px; }
-.chlab { position: relative; height: 34px; background: var(--panel2); border-radius: 8px 0 0 0; overflow: hidden; }
+.chlab { position: relative; height: 40px; background: var(--panel2); border-radius: 8px 0 0 0; overflow: hidden; }
 .chlab .cl { position: absolute; transform: translateX(-50%); font-size: .75em; font-weight: 600; color: var(--c, var(--stick1)); white-space: nowrap; }
 .chlab .cl::after { content: ""; position: absolute; left: 50%; width: 1px; background: var(--c, var(--stick1)); opacity: .6; }
-.chlab .cl.r0 { top: 2px; } .chlab .cl.r0::after { top: 15px; height: 17px; }
-.chlab .cl.r1 { top: 17px; } .chlab .cl.r1::after { display: none; }
+.chlab .cl.r0 { top: 2px; } .chlab .cl.r0::after { top: 27px; height: 11px; }
+.chlab .cl.r1 { top: 31px; } .chlab .cl.r1::after { display: none; }
+.chlab.two { height: 62px; } .chlab.two .cl.r0::after { height: 33px; }
+/* The repeater heard most on the channel, small, above its frequency. */
+.chlab .cl .rp { display: block; text-align: center; font-style: normal; font-weight: 500; font-size: .86em; color: var(--text); opacity: .85; line-height: 1.15; }
+.chlab .cl .rp.none { color: var(--dim); }
 .chlab b { color: var(--alert2); font-weight: 700; }
 .wfz-side { display: flex; flex-direction: column; min-width: 0; padding-top: 25px; }
 .blhead { height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 10px; background: var(--panel2);

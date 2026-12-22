@@ -1309,6 +1309,35 @@ function zoomSpan(sticks, R) {
   return hi > lo && hi - lo < 0.7 * (R.span[1] - R.span[0]) ? [lo, hi] : null;
 }
 
+// Each close-up channel's repeater: the one most readings on it came through
+// over the waterfall's time (the newest row to the oldest). Steady, where the
+// last one heard would flicker. → [{ name, n, of, maybe, others }|null] per channel.
+function channelRepeaters(chans, R) {
+  const t0 = R.times && R.times.length ? R.times[R.times.length - 1] : 0;
+  const tally = chans.map(() => ({ by: {}, of: 0, maybe: {} }));
+  for (const r of S.readings) {
+    const t = r.burstT || r.t;
+    if (t < t0) break;
+    const f = Number(r.freq_mhz) * 1e6;
+    if (!Number.isFinite(f) || !r.via) continue;
+    let k = -1;
+    chans.forEach((c, i) => { if (Math.abs(c.hz - f) <= 3000 && (k < 0 || Math.abs(c.hz - f) < Math.abs(chans[k].hz - f))) k = i; });
+    if (k < 0) continue;
+    const T = tally[k];
+    T.of++;
+    const v = r.via, name = v.how === 'alert2' ? v.via[v.via.length - 1] : (v.how === 'via' || v.how === 'maybe') ? v.via[0] : null;
+    if (!name) continue;
+    const key = v.how === 'alert2' ? 'repeater ' + name : name;
+    T.by[key] = (T.by[key] || 0) + 1;
+    if (v.how === 'maybe') T.maybe[key] = true;
+  }
+  return tally.map(T => {
+    const top = Object.entries(T.by).sort((a, b) => b[1] - a[1]);
+    if (!top.length) return null;
+    return { name: top[0][0], n: top[0][1], of: T.of, maybe: !!T.maybe[top[0][0]], others: top.slice(1, 3).map(([name, n]) => ({ name, n })) };
+  });
+}
+
 // The close-up waterfall, the channels named above it, each burst a dot on its
 // channel, and beside it the bursts in a list at the height they came in.
 function drawZoom(sticks, R, z) {
@@ -1346,15 +1375,30 @@ function drawZoom(sticks, R, z) {
     g.fillStyle = f === 'ok' ? '#ffffff' : f === 'rep' ? 'rgba(255,255,255,0.6)' : f === 'bad' ? Charts.alpha('--bad', 1) : 'rgba(255,255,255,0.35)';
     g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, 7); g.fill();
   }
-  // The channels' names, in two rows where they would touch.
+  // The channels' names, each with the repeater heard most on it over the
+  // waterfall's time above it, in two tiers where they would touch.
   const lab = $('#wfz-lab'), cw = zc.clientWidth || 1;
-  let last = [-1e9, -1e9];
-  const labs = chans.filter(c => c.hz >= zlo && c.hz <= zhi).map(c => {
-    const a2 = c.ch.counts && (c.ch.counts.alert2 || c.ch.counts.alert2Bad), x = X(c.hz) / dpr, text = Channels.mhz(c.hz);
-    const w = text.length * 6.6 + (a2 ? 22 : 0) + 8, row = x - w / 2 < last[0] + 4 ? 1 : 0;
+  const shown = chans.filter(c => c.hz >= zlo && c.hz <= zhi), rpt = channelRepeaters(shown, R);
+  const xs = shown.map(c => X(c.hz) / dpr);
+  let last = [-1e9, -1e9], tiers = 1;
+  const labs = shown.map((c, k) => {
+    const a2 = c.ch.counts && (c.ch.counts.alert2 || c.ch.counts.alert2Bad), x = xs[k], text = Channels.mhz(c.hz);
+    // A name may be as wide as the room to its neighbours, never past them.
+    const gap = Math.min(k ? x - xs[k - 1] : 1e9, k < xs.length - 1 ? xs[k + 1] - x : 1e9, Math.min(x, cw - x) * 2);
+    const room = Math.max(48, Math.min(150, gap * 1.8 - 8)), r = rpt[k];
+    let name = r ? r.name + (r.maybe ? '?' : '') : '—';
+    const max = Math.floor(room / 5.6);
+    if (name.length > max) name = name.slice(0, Math.max(3, max - 1)).trimEnd() + '…';
+    const w = Math.max(text.length * 6.6 + (a2 ? 22 : 0), name.length * 5.6) + 8, row = x - w / 2 < last[0] + 4 ? 1 : 0;
     last[row] = x + w / 2;
-    return '<span class="cl r' + row + '" style="left:' + (x / cw * 100).toFixed(2) + '%;--c:var(' + c.st.color + ')">' + esc(text) + (a2 ? ' <b>A2</b>' : '') + '</span>';
+    if (row) tiers = 2;
+    const tip = r ? 'Most heard here over the waterfall\'s time: ' + r.name + (r.maybe ? ' (or straight: it sends on the frequency it listens on)' : '') + ' · ' + r.n + ' of ' + r.of + ' readings'
+      + (r.others.length ? '\nAlso: ' + r.others.map(o => o.name + ' ' + o.n).join(', ') : '')
+      : 'No reading through a repeater on this channel over the waterfall\'s time';
+    return '<span class="cl r' + row + '" title="' + esc(tip) + '" style="left:' + (x / cw * 100).toFixed(2) + '%;--c:var(' + c.st.color + ')">'
+      + '<i class="rp' + (r ? '' : ' none') + '">' + esc(name) + '</i>' + esc(text) + (a2 ? ' <b>A2</b>' : '') + '</span>';
   });
+  lab.classList.toggle('two', tiers === 2);
   setHtml(lab, labs.join(''));
   // The bursts beside it, each at the height it came in, pushed down where two would touch.
   // On a narrow screen the list sits under the close-up, not beside it: then
@@ -1363,6 +1407,9 @@ function drawZoom(sticks, R, z) {
   const lh = zc.clientHeight || 300, rh = lh / WF_ROWS, out = [];
   list.style.height = under ? '' : lh + 'px';
   list.classList.toggle('flow', under);
+  // Its head as tall as the channels' strip, so each burst sits level with its row.
+  const bh = document.querySelector('.wfz-side .blhead');
+  if (bh) bh.style.height = under ? '' : lab.offsetHeight + 'px';
   let lastY = -99;
   for (const m of marks) {
     if (m.hz < zlo || m.hz > zhi) continue;

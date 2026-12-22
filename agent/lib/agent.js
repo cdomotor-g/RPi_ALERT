@@ -216,6 +216,11 @@ class Agent extends EventEmitter {
       item.burstFirst = b.heard.length === 0;
       if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared });
     }
+    // How it reached this Pi, so the close-up can name each channel's repeater.
+    if (this.heard && this.heard.pathFor) {
+      const p = this.heard.pathFor(item);
+      if (p.how !== 'unknown') item.via = { how: p.how, via: p.via.slice(-3), guess: !!p.guess };
+    }
     this.counts.readings++;
     this.counts[r.protocol] = (this.counts[r.protocol] || 0) + 1;
     this.recent.unshift(item);

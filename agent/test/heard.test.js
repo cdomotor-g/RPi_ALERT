@@ -57,6 +57,13 @@ test('the way a reading came: straight, through a repeater, or either on a same-
   }
 });
 
+test('one reading\'s path, for the close-up\'s repeater names: through a repeater, either, or its ALERT2 path', () => {
+  const { h } = agentWith({ t: Date.UTC(2026, 11, 22) });
+  assert.deepEqual(h.pathFor(reading(101, 151.95)), { how: 'via', via: ['Test Peak Repeater', 'Never Heard Repeater'], guess: true }, 'two send on 151.95: the nearer first');
+  assert.equal(h.pathFor(reading(555, 152.4, { station: null })).how, 'maybe');
+  assert.deepEqual(h.pathFor(reading(101, 151.5, { path: [10019, 10020] })), { how: 'alert2', via: ['10019', '10020'] });
+});
+
 test('the board: counts, signal by the hour, paths, copies; the newest first', () => {
   const now = { t: Date.UTC(2026, 11, 15, 2, 30) };
   const { a, h } = agentWith(now);
