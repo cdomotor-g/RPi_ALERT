@@ -200,8 +200,8 @@ case "$verb" in
     # root's own file, which rpi-alert-update reads; no file is stable.
     case "${1:-}" in beta|stable) ;; *) die "update-channel beta|stable" ;; esac
     install -d -m 0755 -o root -g root /var/lib/rpi-alert-update || die "could not make /var/lib/rpi-alert-update"
-    printf '%s\n' "$1" > /var/lib/rpi-alert-update/channel.tmp && chmod 0644 /var/lib/rpi-alert-update/channel.tmp \
-      && mv -f /var/lib/rpi-alert-update/channel.tmp /var/lib/rpi-alert-update/channel || die "could not save the channel"
+    if ! { printf '%s\n' "$1" > /var/lib/rpi-alert-update/channel.tmp && chmod 0644 /var/lib/rpi-alert-update/channel.tmp \
+      && mv -f /var/lib/rpi-alert-update/channel.tmp /var/lib/rpi-alert-update/channel; }; then die "could not save the channel"; fi
     echo "update channel $1"; exit 0 ;;
   update-status)
     # Three lines: the timer (enabled|disabled), the installer (running|idle), the
