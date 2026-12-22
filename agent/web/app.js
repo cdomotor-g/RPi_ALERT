@@ -1443,7 +1443,7 @@ function drawZoom(sticks, R, z) {
     const band = sv == null ? '' : sv >= 15 ? ' good' : sv >= 6 ? ' ok' : ' poor';
     const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels) : f === 'rep' ? '↻ a repeat' : f === 'bad' ? 'did not decode' : 'decoding…';
     out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz') + '"><i class="' + f + '"></i><span class="bl-n">' + esc(name || '') + '</span>'
-      + '<span class="bl-c">' + esc(Channels.mhz(m.hz)) + '</span><span class="bl-d">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '')) + '</span></div>');
+      + '<span class="bl-c">' + esc(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '')) + '</span></div>');
   }
   if (under && out.length) list.style.height = (lastY + 24) + 'px';
   setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet while this page has been open.</div>');
