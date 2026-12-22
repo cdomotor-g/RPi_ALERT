@@ -120,34 +120,56 @@ function keyedRows(box, items, o) {
 
 // ── header ──────────────────────────────────────────────────────────────────
 
+// The strip under the header (0.27): how this base station is doing, eight
+// tiles in the same places every time, so a change never moves the others.
+// Each tile: [what it is, what it reads now, ok/warn/bad/'' (no news), what it means].
+function renderStrip(s) {
+  const box = $('#strip');
+  if (!box) return;
+  const m = s.meganet, tr = s.tokenRequest || {}, sy = s.system, p = sy.power || null, L = s.location, tiles = [];
+  let fn;
+  if (tr.state === 'pending') fn = ['warn', 'waiting for approval · ' + tr.code];
+  else if (!m.tokenSet) fn = ['warn', 'no token'];
+  else if (m.tokenRefused) fn = ['bad', 'token refused'];
+  else if (!m.enabled) fn = ['warn', 'sending off'];
+  else if (m.lastError) fn = ['warn', 'retrying'];
+  else fn = ['ok', (m.label || 'sending') + (m.lastOkAt ? ' · ' + ago(Date.now() - m.lastOkAt) : '')];
+  tiles.push(['Flood-Net', fn[1], fn[0], 'Whether readings are reaching Flood-Net, and when the last one was taken.']);
+  const q = (m.queued || 0) + (m.waitingForClock || 0);
+  tiles.push(['Waiting to send', q ? q + (m.waitingForClock ? ' (' + m.waitingForClock + ' wait for the clock)' : '') : 'none', q ? 'warn' : 'ok',
+    'Readings kept here that have not reached Flood-Net yet. They are sent once it can be reached, and once the clock is set.']);
+  tiles.push(['Clock', s.clock.trusted ? s.clock.source : 'not set yet', s.clock.trusted ? 'ok' : 'warn',
+    'Where this Pi gets the time from. Readings wait until the time is trusted.' + (s.clock.gpsNote ? ' GPS time not used: ' + s.clock.gpsNote : '')]);
+  tiles.push(['Location', L.source === 'gps' ? 'GPS fix' : L.source === 'none' ? 'none' : L.source, L.source === 'none' ? 'warn' : 'ok',
+    'Where this base station says it is: from its GPS, or set by hand.']);
+  const t = sy.tempC;
+  tiles.push(['Temperature', t != null ? t + ' °C' : 'not reported', t == null ? '' : t > 75 ? 'bad' : t > 65 ? 'warn' : 'ok',
+    'The Pi\'s own chip. Above 65 °C is warm; at 80 °C it slows itself down to cool off.']);
+  const pw = !p ? ['', 'not reported'] : p.underVoltageNow ? ['bad', 'under-voltage now'] : p.throttledNow ? ['bad', 'slowed down now']
+    : p.underVoltageSinceBoot ? ['warn', 'low since boot'] : p.throttledSinceBoot ? ['warn', 'slowed since boot'] : ['ok', 'fine since boot'];
+  tiles.push(['Power', pw[1], pw[0], 'Whether the power supply has dropped too low (under-voltage), or the Pi has slowed itself down, since it last started.']);
+  const free = sy.disk ? (sy.disk.freeMb >= 1024 ? (sy.disk.freeMb / 1024).toFixed(1) + ' GB' : sy.disk.freeMb + ' MB') + ' free' : '';
+  tiles.push(['This Pi', 'up ' + ago(sy.uptimeS * 1000).replace(' ago', '') + (free ? ' · ' + free : ''), sy.disk && sy.disk.freeMb < 500 ? 'warn' : '',
+    'How long since the Pi last started, and the room left on its SD card.']);
+  const also = [];
+  if (s.remote && s.remote.watch && s.remote.state === 'ok') also.push(['ok', 'an administrator is looking']);
+  if (s.hotspot && s.hotspot.active) also.push(['ok', 'hotspot ' + s.hotspot.ssid + (s.hotspot.clients ? ' · ' + s.hotspot.clients + ' on it' : '')]);
+  if (s.survey && s.survey.state === 'running') also.push(['ok', 'surveying ' + s.survey.name + ' · ' + s.survey.addresses + ' heard']);
+  else if (s.survey && s.survey.state === 'armed') also.push(['warn', 'survey at next power-up']);
+  if (s.clock.gpsNote) also.push(['warn', 'GPS time not used']);
+  tiles.push(['Also', also.length ? also.map(x => x[1]).join(' · ') : 'nothing else', also.some(x => x[0] === 'warn') ? 'warn' : '',
+    'Anything else going on: an administrator watching from Flood-Net, the hotspot, or a survey.']);
+  setHtml(box, tiles.map(([k, v, c, why]) => '<div class="tile ' + c + '" title="' + esc(why) + '"><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '</span></div>').join(''));
+}
+
 function renderHeader() {
   const s = S.status;
   if (!s) return;
   $('#name').textContent = s.name;
   const addr = (s.system.addresses || []).map(a => a.address).join(' · ');
   $('#host').textContent = s.system.hostname + '.local' + (addr ? ' · ' + addr : '') + ' · ' + (s.system.model || '');
-  const m = s.meganet, chips = [], tr = s.tokenRequest || {};
-  if (tr.state === 'pending') chips.push(['warn', 'Flood-Net: waiting for approval · ' + tr.code]);
-  else if (!m.tokenSet) chips.push(['warn', 'Flood-Net: no token']);
-  else if (m.tokenRefused) chips.push(['bad', 'Flood-Net: token refused']);
-  else if (!m.enabled) chips.push(['warn', 'Flood-Net: sending off']);
-  else if (m.lastError) chips.push(['warn', 'Flood-Net: retrying']);
-  else chips.push(['ok', 'Flood-Net' + (m.label ? ': ' + m.label : '') + (m.lastOkAt ? ' · ' + ago(Date.now() - m.lastOkAt) : '')]);
-  if (m.queued || m.waitingForClock) chips.push(['warn', (m.queued + m.waitingForClock) + ' waiting']);
-  chips.push(s.clock.trusted ? ['ok', 'Clock: ' + s.clock.source] : ['warn', 'Clock: not set yet']);
-  // A GPS whose time is not believed (lib/clock.js): the reason on hover.
-  if (s.clock.gpsNote) chips.push(['warn', 'GPS time not used', s.clock.gpsNote]);
-  if (s.hotspot && s.hotspot.active) chips.push(['ok', 'Hotspot: ' + s.hotspot.ssid + (s.hotspot.clients ? ' · ' + s.hotspot.clients + ' on it' : '')]);
-  if (s.survey && s.survey.state === 'running') chips.push(['ok', 'Surveying: ' + s.survey.name + ' · ' + s.survey.addresses + ' heard']);
-  else if (s.survey && s.survey.state === 'armed') chips.push(['warn', 'Survey starts at the next power-up']);
-  const L = s.location;
-  chips.push(L.source === 'gps' ? ['ok', 'GPS fix'] : L.source === 'none' ? ['warn', 'No location'] : ['ok', 'Location: ' + L.source]);
-  if (s.system.power && s.system.power.underVoltageNow) chips.push(['bad', 'Under-voltage']);
-  else if (s.system.power && s.system.power.underVoltageSinceBoot) chips.push(['warn', 'Under-voltage since boot']);
-  if (s.system.tempC != null) chips.push([s.system.tempC > 75 ? 'bad' : s.system.tempC > 65 ? 'warn' : 'ok', s.system.tempC + ' °C']);
-  // An administrator has this base station open on MegaNet's Base Stations tab.
-  if (s.remote && s.remote.watch && s.remote.state === 'ok') chips.push(['ok', 'Flood-Net: an administrator is looking']);
-  $('#chips').innerHTML = chips.map(([c, t, why]) => '<span class="chip ' + c + '"' + (why ? ' title="' + esc(why) + '"' : '') + '>' + esc(t) + '</span>').join('');
+  const m = s.meganet, tr = s.tokenRequest || {};
+  renderStrip(s);
 
   const banners = [];
   const ask = '<button type="button" data-act="token-request"' + (tr.state === 'asking' ? ' disabled' : '') + '>Request a token</button>';
@@ -399,9 +421,20 @@ try { const w = localStorage.getItem('rpi-alert.win'); if (WINDOWS[w]) S.win = w
 if (!S.win) S.win = '30m';
 S.hist = { sys: [], rx: new Map(), cores: null, lastT: 0 };
 
+// The stretch of time every chart shows: the window chosen, ending now, or the
+// stretch dragged across the This Pi chart (S.zoom, until double-clicked away).
+S.zoom = null;
+function timeRange() {
+  if (S.zoom) return { t0: S.zoom[0], t1: S.zoom[1], zoomed: true };
+  const t1 = Date.now();
+  return { t0: t1 - WINDOWS[S.win].ms, t1, zoomed: false };
+}
+function setZoom(z) { S.zoom = z; renderCharts(true); }
+
 function setWin(w) {
   if (!WINDOWS[w]) return;
   S.win = w;
+  S.zoom = null;
   try { localStorage.setItem('rpi-alert.win', w); } catch (_) {}
   $$('[data-win]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.win === w)));
   renderCharts(true);
@@ -514,8 +547,8 @@ function drawCharts() {
 function renderBursts() {
   const c = $('#burst-canvas');
   if (!c || S.tab !== 'bursts') return;
-  const w = WINDOWS[S.win], t1 = Date.now(), t0 = t1 - w.ms;
-  if (S.win === '30m') {
+  const w = WINDOWS[S.win], { t0, t1 } = timeRange();
+  if (S.win === '30m' && !S.zoom) {
     const n = liveChart(c, null, t0, t1);
     $('#burst-count').textContent = n.bursts ? '(' + n.bursts + ' in 30 min)' : '';
     $('#burst-note').textContent = 'Each burst is a line, as high as its signal: green once decoded, amber if not. Blue dots: readings. Point at one to see it.';
@@ -725,7 +758,7 @@ function chanInfoHtml(d, n, w) {
 }
 
 function drawLineChart(c, d, t0, t1, w) {
-  if (S.win === '30m') return liveChart(c, d, t0, t1);
+  if (S.win === '30m' && !S.zoom) return liveChart(c, d, t0, t1);
   const bk = bucketed([d.key], t0, w.bucket);
   Charts.draw(c, { t0, t1, xAxis: false, gutter: 26, bars: activityBars(bk, w.bucket), y: { floor: 0, minSpan: 2, fmt: v => String(v) }, tip: bucketTip(bk, w.bucket) });
   return { bursts: bk.reduce((a, o) => a + o.b, 0), readings: bk.reduce((a, o) => a + o.d, 0) };
@@ -737,7 +770,7 @@ function drawLineChart(c, d, t0, t1, w) {
 function renderRxList() {
   const box = $('#rx-list');
   if (!box || !S.status) return;
-  const w = WINDOWS[S.win], t1 = Date.now(), t0 = t1 - w.ms;
+  const w = WINDOWS[S.win], { t0, t1 } = timeRange();
   $('#rx-note').textContent = '— charts: ' + w.text;
   keyedRows(box, allDevices(), {
     key: d => d.key, cls: 'rx-dev',
@@ -770,7 +803,7 @@ function renderRxList() {
 
 // Each line's noise floor over the window (the agent's history).
 function renderNf(box, d) {
-  const w = WINDOWS[S.win], t1 = Date.now(), t0 = t1 - w.ms;
+  const w = WINDOWS[S.win], { t0, t1 } = timeRange();
   const list = (d.kind === 'sdr' ? d.channels.map(ch => chanOf(d, ch)) : [d]).map(x => ({ x, h: S.hist.rx.get(x.key) }))
     .filter(o => o.h && o.h.rows.some(p => p[0] >= t0 - MIN && p[3] != null));
   keyedRows(box, list, {
@@ -785,44 +818,103 @@ function renderNf(box, d) {
   });
 }
 
-// The Pi itself: temperature, load and memory over the window, a point a minute.
+// The Pi itself (0.27): one chart, two lanes on one time axis. Its health,
+// temperature on the left in °C and load and memory on the right in %, with
+// every core busy dashed at 100 %; under it the packets that came in, a bar a
+// few minutes: decoded from a station in Flood-Net's list, decoded from one
+// not in it (lighter), and bursts that did not decode (red). A point a minute
+// from the agent's history (lib/history.js), kept through restarts.
+const PKT = [
+  ['known', 'from a station in Flood-Net\'s list', '--ok', 1],
+  ['unknown', 'from a station not in the list', '--ok', 0.42],
+  ['unchecked', 'decoded before 0.27, station not counted', '--dim', 0.55],
+  ['failed', 'bursts that did not decode', '--bad', 0.8],
+];
+// Every receiver's rows as [t, known, unknown, unchecked, failed].
+function packetRows() {
+  const out = [];
+  for (const r of S.hist.rx.values()) for (const p of r.rows) {
+    const known = p.length > 4 ? p[4] || 0 : 0, unknown = p.length > 5 ? p[5] || 0 : 0;
+    const unchecked = p.length > 4 ? 0 : p[2] || 0, dec = known + unknown + unchecked;
+    out.push([p[0], known, unknown, unchecked, p[1] > 0 ? Math.max(0, p[1] - dec) : 0]);
+  }
+  return out;
+}
+const BINS = [1, 2, 5, 10, 15, 30, 60].map(m => m * MIN);
+
 function renderPi() {
-  const s = S.status;
-  if (!s || !$('#pi-temp-c')) return;
-  const w = WINDOWS[S.win], t1 = Date.now(), t0 = t1 - w.ms;
-  const sys = S.hist.sys.filter(p => p[0] >= t0 - MIN);
-  const sy = s.system, cores = S.hist.cores || sy.cores || 4;
-  const line = (i) => sys.map(p => [p[0], p[i]]);
-  const tipOf = (i, fmt) => (t) => {
-    let best = null;
-    for (const p of sys) if (p[i] != null && (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t))) best = p;
-    return best && Math.abs(best[0] - t) < Math.max(2 * MIN, (t1 - t0) / 60) ? Charts.hhmm(best[0]) + ' · ' + fmt(best[i]) : null;
-  };
-  const temps = line(1).filter(p => p[1] != null).map(p => p[1]);
-  const hot = sy.tempC != null && sy.tempC > 75 ? '--bad' : sy.tempC != null && sy.tempC > 65 ? '--warn' : '--ok';
-  $('#pi-temp').textContent = sy.tempC != null ? sy.tempC + ' °C' : 'not reported on this machine';
-  $('#pi-temp').style.color = sy.tempC != null ? 'var(' + hot + ')' : 'var(--dim)';
-  $('#pi-temp-c').hidden = sy.tempC == null && !temps.length;
-  if (!$('#pi-temp-c').hidden) Charts.draw($('#pi-temp-c'), { t0, t1, gutter: 34, lines: [{ pts: line(1), color: hot, fill: true }], y: { minSpan: 10, unit: '°C', fmt: v => v + '°' },
-    refs: temps.length && Math.max(...temps) > 60 ? [{ v: 80, color: '--bad', label: 'slows down at 80 °C' }] : [], tip: tipOf(1, v => v + ' °C') });
-  $('#pi-load').textContent = sy.load ? sy.load[0] + ' of ' + cores + ' cores' : '—';
-  Charts.draw($('#pi-load-c'), { t0, t1, gutter: 34, lines: [{ pts: line(2), color: '--accent', fill: true }], y: { floor: 0, minSpan: 1 },
-    refs: [{ v: cores, color: '--warn', label: 'every core busy', always: sys.some(p => p[2] > cores * 0.6) }], tip: tipOf(2, v => 'load ' + v) });
+  const s = S.status, c = $('#pi-c');
+  if (!s || !c) return;
+  const { t0, t1, zoomed } = timeRange();
+  const sys = S.hist.sys, sy = s.system, cores = S.hist.cores || sy.cores || 4;
+  const inView = sys.filter(p => p[0] >= t0 - MIN && p[0] <= t1 + MIN);
+  const hot = (t) => t == null ? '--dim' : t > 75 ? '--bad' : t > 65 ? '--warn' : '--ok';
+  const temps = inView.map(p => p[1]).filter(v => v != null);
+  const tLo = temps.length ? Math.floor((Math.min(...temps) - 3) / 10) * 10 : 30;
+  const tHi = Math.max(tLo + 20, temps.length ? Math.ceil((Math.max(...temps) + 3) / 10) * 10 : 60, temps.some(v => v > 60) ? 90 : 0);
+  const loadPct = (v) => v == null ? null : Math.round(v / cores * 1000) / 10;
+  const pctMax = Math.max(100, Math.ceil(Math.max(0, ...inView.map(p => loadPct(p[2]) || 0)) / 25) * 25);
   const memPct = sy.memMb ? Math.round((1 - sy.memMb.free / sy.memMb.total) * 100) : null;
-  $('#pi-mem').textContent = memPct != null ? memPct + '% of ' + (sy.memMb.total >= 1024 ? Math.round(sy.memMb.total / 1024) + ' GB' : sy.memMb.total + ' MB') : '—';
-  Charts.draw($('#pi-mem-c'), { t0, t1, gutter: 34, lines: [{ pts: line(3), color: '--alert2', fill: true }], y: { min: 0, max: 100, fmt: v => v + '%' }, tip: tipOf(3, v => v + '% in use') });
-  const bits = ['up ' + ago(sy.uptimeS * 1000).replace(' ago', '')];
-  if (sy.disk) bits.push((sy.disk.freeMb >= 1024 ? (sy.disk.freeMb / 1024).toFixed(1) + ' GB' : sy.disk.freeMb + ' MB') + ' free on the card');
-  $('#pi-now').textContent = bits.join(' · ');
+  const bin = BINS.find(b => (t1 - t0) / b <= 90) || 60 * MIN;
+  const rows = packetRows();
+  const sums = [0, 0, 0, 0];
+  for (const r of rows) if (r[0] >= t0 && r[0] <= t1) for (let i = 0; i < 4; i++) sums[i] += r[i + 1];
+  const pin = sums.reduce((a, b) => a + b, 0);
+  const now = [];
+  now.push([sy.tempC != null ? 'Temperature ' + sy.tempC + ' °C' : 'Temperature not reported', hot(sy.tempC)]);
+  now.push(['Load ' + (sy.load ? loadPct(sy.load[0]) + ' % of ' + cores + ' cores' : '—'), '--accent']);
+  now.push(['Memory ' + (memPct != null ? memPct + ' %' : '—'), '--alert2']);
+  const pnow = [['In ' + pin, '--text']];
+  PKT.forEach(([k, , cc, a], i) => { if (sums[i] || k !== 'unchecked') pnow.push([[ 'known', 'unknown', 'older', 'did not decode'][i] + ' ' + sums[i], a < 1 ? Charts.alpha(cc, Math.max(a, 0.7)) : cc]); });
+  TimePlot.draw(c, { t0, t1, lanes: [
+    { weight: 1.25, title: 'Health', now, axes: [
+      { side: 'left', min: tLo, max: tHi, step: tHi - tLo > 40 ? 20 : 10, fmt: v => v + '°', color: '--ok',
+        lines: [{ pts: sys.map(p => [p[0], p[1]]), color: hot(sy.tempC), width: 1.8 }],
+        refs: temps.some(v => v > 60) ? [{ v: 80, color: '--bad', label: 'slows down at 80 °C' }] : [] },
+      { side: 'right', min: 0, max: pctMax, step: pctMax > 100 ? 50 : 25, fmt: v => v + '%', color: '--accent',
+        lines: [{ pts: sys.map(p => [p[0], p[3]]), color: '--alert2', width: 1.4 }, { pts: sys.map(p => [p[0], loadPct(p[2])]), color: '--accent', fill: true }],
+        refs: [{ v: 100, color: '--accent', label: 'every core busy' }] },
+    ] },
+    { weight: 1, title: 'Packets in', now: pnow, axes: [],
+      stacks: { bin, rows, colors: PKT.map(([, , cc, a]) => a < 1 ? Charts.alpha(cc, a) : cc) } },
+  ] });
+  TimePlot.wire(c, {
+    zoom: (a, b) => setZoom([a, b]),
+    reset: () => setZoom(null),
+    tip: (t) => {
+      let best = null;
+      for (const p of inView) if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+      const lines = [];
+      if (best && Math.abs(best[0] - t) < Math.max(3 * MIN, (t1 - t0) / 80)) {
+        lines.push(Charts.hhmm(best[0]) + (best[1] != null ? ' · ' + best[1] + ' °C' : '') + (best[2] != null ? ' · load ' + loadPct(best[2]) + ' %' : '') + (best[3] != null ? ' · memory ' + best[3] + ' %' : ''));
+      }
+      const b0 = Math.floor(t / bin) * bin, a = [0, 0, 0, 0];
+      for (const r of rows) if (r[0] >= b0 && r[0] < b0 + bin) for (let i = 0; i < 4; i++) a[i] += r[i + 1];
+      const n = a.reduce((x, y) => x + y, 0);
+      lines.push(Charts.hhmm(b0) + '–' + Charts.hhmm(b0 + bin) + ': ' + (n ? n + ' packets in' : 'no packets'));
+      PKT.forEach(([, words], i) => { if (a[i]) lines.push('  ' + a[i] + ' ' + words); });
+      return lines.join('\n');
+    },
+  });
+  // The last day under it, the stretch shown marked.
+  const day1 = Date.now(), day0 = day1 - 24 * 60 * MIN, dbin = 15 * MIN, dm = new Map();
+  for (const r of rows) { if (r[0] < day0) continue; const k = Math.floor(r[0] / dbin) * dbin; dm.set(k, (dm.get(k) || 0) + r[1] + r[2] + r[3] + r[4]); }
+  TimePlot.brush($('#pi-brush'), { t0: day0, t1: day1, bin: dbin, bars: [...dm.entries()], sel: [t0, t1], right: 44,
+    pick: (a, b) => setZoom([a, b]), reset: () => setZoom(null) });
+  const z = $('#pi-zoomed');
+  z.hidden = !zoomed;
+  if (zoomed) setHtml(z, esc(Charts.hhmm(t0) + ' to ' + Charts.hhmm(t1)) + ' <button type="button" class="ghost small" data-unzoom>Back to ' + esc(WINDOWS[S.win].text) + '</button>');
+  $('#pi-now').textContent = sy.load ? '· ' + sy.load[0] + ' of ' + cores + ' cores busy' : '';
   const p = sy.power, notes = [];
   if (p && p.underVoltageNow) notes.push('⚠ Under-voltage now.');
   else if (p && p.underVoltageSinceBoot) notes.push('⚠ Under-voltage since boot.');
   if (p && p.throttledNow) notes.push('⚠ Slowed down (throttled) now.');
   else if (p && p.throttledSinceBoot) notes.push('Throttled at some point since boot.');
-  if (p && !notes.length) notes.push('Power: no under-voltage or throttling since boot.');
-  notes.push(sys.length < 3 ? 'The graphs fill in a point a minute.' : 'A point a minute; the last day is kept, through restarts.');
+  notes.push(sys.length < 3 ? 'The chart fills in a point a minute.' : 'A point a minute, the last day kept through restarts. Packets: ' + Math.round(bin / MIN) + ' min a bar.');
+  notes.push('Drag across the chart to zoom in, double-click to go back.');
   $('#pi-note').textContent = notes.join(' ');
 }
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-unzoom]')) setZoom(null); });
 
 // The stations heard most in this session's readings (the newest 500).
 function renderTopHeard() {
@@ -1177,7 +1269,7 @@ function drawRadio() {
   $('#radio-note').textContent = '— every stick\'s slice; dB over each stick\'s own noise floor';
   const span = Math.round((R.times[0] - R.times[R.times.length - 1]) / 1000), edges = edgeSpans(sticks, R.span[0], R.span[1]);
   $('#radio-foot').textContent = 'Spectrum: a look every 2 s. Waterfall: ' + (span >= 60 ? 'the last ' + Math.round(span / 60) + ' min' : 'filling in')
-    + ' while this page is open, newest at the top, every burst marked on its channel and named by the station it read. Point at either for the frequency, the level and the channel.'
+    + ' while this page is open, newest at the top. The close-up under it shows the monitored channels, every burst a dot (white: read, faint: a repeat, red: did not decode), named in the list beside it. Point at any of them for the frequency, the level and the channel.'
     + (edges.length ? ' Hatched: the edge of a stick\'s window, where a signal just beyond it folds back in — not a station of its own.' : '');
   drawSpec($('#spec-c'), sticks, R, edges);
   const wc = $('#wf-c'), hv = S.hover && S.hover.key === 'radio' ? S.hover : null;
@@ -1195,9 +1287,125 @@ function drawRadio() {
       g.fillStyle = Charts.alpha(c.st.color, 0.95);
       g.fillRect(Math.round((c.hz - R.span[0]) * k) - dpr, 0, 2 * dpr, 7 * dpr);
     }
-    if (typeof drawWfLabels === 'function') drawWfLabels(wc);
+    const z = zoomSpan(sticks, R);
+    if (z) {
+      // Where the close-up below is, dashed on the whole window.
+      const x0 = Math.round((z[0] - R.span[0]) * k), x1 = Math.round((z[1] - R.span[0]) * k);
+      g.strokeStyle = Charts.alpha('--accent', 0.8); g.lineWidth = dpr; g.setLineDash([4 * dpr, 3 * dpr]);
+      g.strokeRect(x0 + 0.5, 0.5, x1 - x0 - 1, wc.height - 1); g.setLineDash([]);
+    } else if (typeof drawWfLabels === 'function') drawWfLabels(wc);
+    drawZoom(sticks, R, z);
   }
   wireRadioHover();
+}
+
+// The close-up (0.27): the monitored channels and 25 kHz either side, when
+// that is a good deal narrower than the whole window. → [lo, hi] or null.
+const ZOOM_PAD_HZ = 25e3;
+function zoomSpan(sticks, R) {
+  const ch = radioChannels(sticks);
+  if (!ch.length || !R.span) return null;
+  const lo = Math.max(R.span[0], ch[0].hz - ZOOM_PAD_HZ), hi = Math.min(R.span[1], ch[ch.length - 1].hz + ZOOM_PAD_HZ);
+  return hi > lo && hi - lo < 0.7 * (R.span[1] - R.span[0]) ? [lo, hi] : null;
+}
+
+// The close-up waterfall, the channels named above it, each burst a dot on its
+// channel, and beside it the bursts in a list at the height they came in.
+function drawZoom(sticks, R, z) {
+  const box = $('#wfz');
+  if (!box) return;
+  box.hidden = !z;
+  if (!z) return;
+  const [lo, hi] = R.span, i0 = Math.max(0, Math.floor((z[0] - lo) / (hi - lo) * WF_COLS)), i1 = Math.min(WF_COLS, Math.ceil((z[1] - lo) / (hi - lo) * WF_COLS));
+  const zlo = lo + i0 / WF_COLS * (hi - lo), zhi = lo + i1 / WF_COLS * (hi - lo);
+  R.zoom = [zlo, zhi];
+  $('#wfz-span').textContent = (zlo / 1e6).toFixed(3) + '–' + (zhi / 1e6).toFixed(3) + ' MHz · the monitored channels and ' + ZOOM_PAD_HZ / 1000 + ' kHz either side';
+  const zc = $('#wfz-c'), hv = S.hover && S.hover.key === 'zoom' ? S.hover : null;
+  zc.dataset.rows = WF_ROWS;
+  Charts.waterfall(zc, R.rows.map(r => r.subarray(i0, i1)), 0, Math.max(20, R.hi), hv ? { x: (hv.hz - zlo) / (zhi - zlo), row: hv.row } : null);
+  const g = zc.getContext('2d'), dpr = window.devicePixelRatio || 1, W = zc.width, H = zc.height, rowH = H / WF_ROWS;
+  const X = (hz) => (hz - zlo) / (zhi - zlo) * W;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const chans = radioChannels(sticks);
+  for (const c of chans) {
+    const x = Math.round(X(c.hz));
+    g.strokeStyle = Charts.alpha(c.st.color, 0.35); g.lineWidth = dpr; g.setLineDash([2 * dpr, 4 * dpr]);
+    g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); g.stroke(); g.setLineDash([]);
+    g.fillStyle = Charts.alpha(c.st.color, 0.95); g.fillRect(x - dpr, 0, 2 * dpr, 7 * dpr);
+  }
+  const marks = typeof wfMarksInView === 'function' ? wfMarksInView() : [];
+  const fateOf = (b) => {
+    const who = typeof burstWho === 'function' ? burstWho(b) : [];
+    if (who.length) return 'ok';
+    if (b.read && b.read.copies) return 'rep';
+    return b.read ? 'bad' : 'wait';
+  };
+  for (const m of marks) {
+    if (m.hz < zlo || m.hz > zhi) continue;
+    const f = fateOf(m.b), x = X(m.hz) + 9 * dpr, y = (m.row + 0.5) * rowH;
+    g.fillStyle = f === 'ok' ? '#ffffff' : f === 'rep' ? 'rgba(255,255,255,0.6)' : f === 'bad' ? Charts.alpha('--bad', 1) : 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, 7); g.fill();
+  }
+  // The channels' names, in two rows where they would touch.
+  const lab = $('#wfz-lab'), cw = zc.clientWidth || 1;
+  let last = [-1e9, -1e9];
+  const labs = chans.filter(c => c.hz >= zlo && c.hz <= zhi).map(c => {
+    const a2 = c.ch.counts && (c.ch.counts.alert2 || c.ch.counts.alert2Bad), x = X(c.hz) / dpr, text = Channels.mhz(c.hz);
+    const w = text.length * 6.6 + (a2 ? 22 : 0) + 8, row = x - w / 2 < last[0] + 4 ? 1 : 0;
+    last[row] = x + w / 2;
+    return '<span class="cl r' + row + '" style="left:' + (x / cw * 100).toFixed(2) + '%;--c:var(' + c.st.color + ')">' + esc(text) + (a2 ? ' <b>A2</b>' : '') + '</span>';
+  });
+  setHtml(lab, labs.join(''));
+  // The bursts beside it, each at the height it came in, pushed down where two would touch.
+  // On a narrow screen the list sits under the close-up, not beside it: then
+  // it is a plain list of the newest eight, as tall as they are.
+  const list = $('#wfz-list'), under = window.matchMedia('(max-width: 760px)').matches;
+  const lh = zc.clientHeight || 300, rh = lh / WF_ROWS, out = [];
+  list.style.height = under ? '' : lh + 'px';
+  list.classList.toggle('flow', under);
+  let lastY = -99;
+  for (const m of marks) {
+    if (m.hz < zlo || m.hz > zhi) continue;
+    let y = under ? lastY + 17 : Math.max(0, (m.row + 0.5) * rh - 8);
+    if (under && lastY < 0) y = 6;
+    if (y < lastY + 17) y = lastY + 17;
+    if (under ? out.length >= 8 : y > lh - 16) break;
+    lastY = y;
+    const f = fateOf(m.b), b = m.b, snr = b.peakDb != null && b.nfDb != null ? Math.round(b.peakDb - b.nfDb) + ' dB' : '';
+    const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels) : f === 'rep' ? '↻ a repeat' : f === 'bad' ? 'did not decode' : 'decoding…';
+    out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz') + '"><i class="' + f + '"></i><span class="bl-n">' + esc(name || '') + '</span>'
+      + '<span class="bl-c">' + esc(Channels.mhz(m.hz)) + '</span><span class="bl-d">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '')) + '</span></div>');
+  }
+  if (under && out.length) list.style.height = (lastY + 24) + 'px';
+  setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet while this page has been open.</div>');
+  wireZoomHover();
+}
+
+// Pointing at the close-up: the frequency, the level, when, and the bursts there.
+function wireZoomHover() {
+  const zc = $('#wfz-c');
+  if (!zc || zc.dataset.hoverWired) return;
+  zc.dataset.hoverWired = '1';
+  const leave = () => { Charts.hideTip(); if (S.hover && S.hover.key === 'zoom') { S.hover = null; drawRadio(); } };
+  const move = (ev) => {
+    const R = S.radio;
+    if (!R.zoom) return;
+    const r = zc.getBoundingClientRect();
+    const fx = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), fy = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+    const hz = R.zoom[0] + fx * (R.zoom[1] - R.zoom[0]), row = Math.floor(fy * WF_ROWS);
+    if (row >= R.rows.length) { leave(); return; }
+    const v = R.rows[row][Math.min(WF_COLS - 1, Math.floor((hz - R.span[0]) / (R.span[1] - R.span[0]) * WF_COLS))];
+    const lines = [(hz / 1e6).toFixed(4) + ' MHz · ' + (v === v ? v.toFixed(1) + ' dB over the floor' : 'no stick hears it'), ago(Date.now() - R.times[row]) + ' (' + new Date(R.times[row]).toLocaleTimeString() + ')'];
+    if (typeof wfHoverLines === 'function') lines.push(...wfHoverLines(row, hz));
+    const ch = nearestChannel(radioSticks(), hz);
+    if (ch) lines.push(Channels.mhz(ch.hz) + ' MHz channel · ' + (FORMAT_NAMES[ch.ch.format] || ch.ch.format));
+    S.hover = { key: 'zoom', hz, row };
+    Charts.showTip(ev.clientX, ev.clientY, lines.join('\n'));
+    drawRadio();
+  };
+  zc.addEventListener('pointermove', move);
+  zc.addEventListener('pointerdown', move);
+  zc.addEventListener('pointerleave', leave);
 }
 
 // The spectrum: each stick's slice faintly, its trace in its colour (faint at

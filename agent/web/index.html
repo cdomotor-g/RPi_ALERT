@@ -17,7 +17,6 @@
       <div class="sub" id="host">connecting…</div>
     </div>
   </div>
-  <div class="chips" id="chips" aria-live="polite"></div>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="dash" aria-selected="true" title="What this Pi hears now, and every setting, folded under the card it belongs to">Overview</button>
     <button role="tab" data-tab="readings" title="Every reading decoded since the agent started, newest first, and the stations heard most">Readings</button>
@@ -29,6 +28,10 @@
   </nav>
 </header>
 
+<!-- How this base station is doing, at a glance: the same tiles in the same
+     places every time, so nothing jumps about (app.js renderStrip). -->
+<div class="strip" id="strip" aria-live="polite" aria-label="How this base station is doing"></div>
+
 <div id="banner" class="banner" hidden></div>
 
 <main>
@@ -36,26 +39,44 @@
   <section id="tab-dash" class="tab">
     <div id="pair-dash"></div>
 
-    <!-- The plots together at the top: this Pi, then what its radios hear. -->
-    <div class="card pi-card" id="pi-card">
-      <div class="card-head"><h2>This Pi</h2><span class="dim small" id="pi-now"></span></div>
-      <div class="pi-charts">
-        <div><div class="chart-label">Temperature <b id="pi-temp"></b></div><canvas id="pi-temp-c" class="chart small-chart" aria-label="CPU temperature"></canvas></div>
-        <div><div class="chart-label">CPU load <b id="pi-load"></b></div><canvas id="pi-load-c" class="chart small-chart" aria-label="CPU load"></canvas></div>
-        <div><div class="chart-label">Memory in use <b id="pi-mem"></b></div><canvas id="pi-mem-c" class="chart small-chart" aria-label="Memory in use"></canvas></div>
-      </div>
-      <div class="dim small" id="pi-note"></div>
-    </div>
-
+    <!-- What the radios hear, first: the spectrum, the whole window as a
+         waterfall, then the monitored channels close up with each burst named. -->
     <div class="card radio" id="radio" hidden>
       <div class="card-head">
         <h2>Radio <span class="dim small" id="radio-note"></span></h2>
         <div class="legend" id="radio-legend"></div>
       </div>
       <canvas id="spec-c" class="spectrum" aria-label="Spectrum: what every stick hears now"></canvas>
-      <canvas id="wf-c" class="waterfall" aria-label="Waterfall: the last few minutes"></canvas>
+      <canvas id="wf-c" class="waterfall" aria-label="Waterfall: the whole window, the last few minutes"></canvas>
+      <div class="wfz" id="wfz" hidden>
+        <div class="wfz-main">
+          <div class="wfz-head small"><b>Close up</b> <span class="dim" id="wfz-span"></span></div>
+          <div class="chlab" id="wfz-lab"></div>
+          <canvas id="wfz-c" class="waterfall zoom" aria-label="Waterfall: the monitored channels close up"></canvas>
+        </div>
+        <div class="wfz-side">
+          <div class="blhead small"><b>Bursts, newest first</b><span class="dim">channel · strength · age</span></div>
+          <div class="blist" id="wfz-list"></div>
+        </div>
+      </div>
       <div class="wf-now small" id="wf-now"></div>
       <div class="dim small" id="radio-foot"></div>
+    </div>
+
+    <!-- This Pi: its health and the packets that came in, on one time axis. -->
+    <div class="card pi-card" id="pi-card">
+      <div class="card-head">
+        <h2>This Pi <span class="dim small" id="pi-now"></span></h2>
+        <div class="head-actions">
+          <span class="zoomed small" id="pi-zoomed" hidden></span>
+          <div class="seg" role="group" aria-label="Time shown in the charts">
+            <button type="button" data-win="30m">30 min</button><button type="button" data-win="6h">6 h</button><button type="button" data-win="24h">24 h</button>
+          </div>
+        </div>
+      </div>
+      <canvas id="pi-c" class="chart pi-plot" aria-label="This Pi's temperature, load and memory, and the packets that came in"></canvas>
+      <canvas id="pi-brush" class="chart pi-brush" aria-label="The last day: drag on it to pick a stretch"></canvas>
+      <div class="dim small" id="pi-note"></div>
     </div>
 
     <!-- The counts, then each receiver. -->
@@ -583,6 +604,7 @@
 <script src="channels.js"></script>
 <script src="sdr-plan.js"></script>
 <script src="charts.js"></script>
+<script src="timeplot.js"></script>
 <script src="sdr-settings.js"></script>
 <script src="terminal.js"></script>
 <script src="app.js"></script>

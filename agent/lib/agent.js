@@ -206,6 +206,7 @@ class Agent extends EventEmitter {
     if (b) {
       item.burstT = b.t;
       if (!b.heard) b.heard = [];
+      item.burstFirst = b.heard.length === 0;
       if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared });
     }
     this.counts.readings++;

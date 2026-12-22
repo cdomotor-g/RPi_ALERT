@@ -1,7 +1,8 @@
 'use strict';
 // The last day, a minute at a time, for the dashboard's graphs: the Pi's
 // temperature, load and memory, and for each receiver the bursts and readings
-// it heard and its noise floor. Kept in memory and written to the data
+// it heard and its noise floor, and how many of the packets it decoded came
+// from a station in Flood-Net's list and how many did not. Kept in memory and written to the data
 // directory every ten minutes (and on the way down), so a restart or an update
 // does not blank the graphs; a power cut loses at most those ten minutes.
 //
@@ -28,11 +29,17 @@ class History {
     this.file = path.join(agent.dataDir, 'history.json');
     this.now = opts.now || (() => Date.now());
     this.sys = [];            // [t, tempC, load1, memUsedPct]
-    this.rx = new Map();      // key → { name, unit, rows: [[t, bursts, readings, nf]] }
+    this.rx = new Map();      // key → { name, unit, rows: [[t, bursts, readings, nf, known, unknown]] }
     this.acc = new Map();     // key → { t, sum, n }: this minute's noise floor so far
     this.timers = [];
     this.onBurst = (b) => this.count(b.key, b.receiver, 1, 0);
-    this.onReading = (r) => this.count(r.receiverKey, r.receiver, 0, 1);
+    this.onReading = (r) => {
+      this.count(r.receiverKey, r.receiver, 0, 1);
+      // A packet decoded: the first reading out of a burst (an ALERT2 packet
+      // can carry several), or any reading from a receiver that tells no
+      // bursts. Known when Flood-Net's station list has its address.
+      if (r.burstT == null || r.burstFirst) this.decoded(r.receiverKey, r.receiver, !!(r.station && r.station.id != null));
+    };
   }
 
   load() {
@@ -74,7 +81,7 @@ class History {
     if (unit) r.unit = unit;
     const t = minuteOf(this.now());
     let last = r.rows[r.rows.length - 1];
-    if (!last || last[0] !== t) { last = [t, 0, 0, null]; r.rows.push(last); this.trim(r.rows); }
+    if (!last || last[0] !== t) { last = [t, 0, 0, null, 0, 0]; r.rows.push(last); this.trim(r.rows); }
     return last;
   }
 
@@ -83,6 +90,13 @@ class History {
     const row = this.row(key, name);
     row[1] += bursts;
     row[2] += readings;
+  }
+
+  decoded(key, name, known) {
+    if (!key) return;
+    const row = this.row(key, name);
+    while (row.length < 6) row.push(0);   // a row from before 0.27
+    row[known ? 4 : 5]++;
   }
 
   // Each receiver's noise floor now: an SDR channel's in dBFS, a Quansheng
