@@ -80,26 +80,15 @@ function drawWfLabels(wc) {
   }
 }
 
-// Under the waterfall: the stations on it now, newest first, and the switch.
+// Under the whole-window waterfall: how bursts are named, there and in the
+// close-up's burst list. (The list of stations that stood here went: the
+// burst list beside the close-up says the same, burst by burst.)
 function renderWfNow() {
   const box = $('#wf-now');
   if (!box) return;
-  const seen = new Map();
-  for (const m of wfMarksInView()) {
-    for (const w of burstWho(m.b)) {
-      if (seen.has(w.aid)) continue;
-      seen.set(w.aid, { w, t: m.b.t, hz: m.hz });
-    }
-  }
-  const list = [...seen.values()].slice(0, 10);
-  const seg = '<span class="seg small" role="group" aria-label="Names on the waterfall">' + Object.entries(WF_LABEL_MODES).map(([k, v]) =>
-    '<button type="button" data-wf-labels="' + k + '" aria-pressed="' + (S.wfLabels === k) + '">' + v + '</button>').join('') + '</span>';
-  setHtml(box, '<span class="wf-now-h">On the waterfall now:</span> '
-    + (list.length ? list.map(o => '<span class="wf-st" title="' + esc('address ' + o.w.aid + ' · ' + Channels.mhz(o.hz) + ' MHz · ' + hhmmss(o.t)) + '">'
-      + esc(o.w.name || 'address ' + o.w.aid) + (o.w.shared > 1 ? ' <span class="dim" title="Several stations use this address; the nearest is named">?</span>' : '')
-      + ' <span class="dim">' + esc(ago(Date.now() - o.t)) + '</span></span>').join(' ')
-      : '<span class="dim">no burst on it has been read yet</span>')
-    + ' ' + seg);
+  setHtml(box, '<span class="wf-now-h">Name each burst by</span> <span class="seg small" role="group" aria-label="How bursts are named">'
+    + Object.entries(WF_LABEL_MODES).map(([k, v]) =>
+      '<button type="button" data-wf-labels="' + k + '" aria-pressed="' + (S.wfLabels === k) + '">' + v + '</button>').join('') + '</span>');
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest && e.target.closest('[data-wf-labels]');

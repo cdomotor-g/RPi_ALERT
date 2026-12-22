@@ -41,28 +41,28 @@
 
     <!-- What the radios hear, first: the spectrum, the whole window as a
          waterfall, then the monitored channels close up with each burst named. -->
+    <div class="duo">
     <div class="card radio" id="radio" hidden>
       <div class="card-head">
         <h2>Radio <span class="dim small" id="radio-note"></span></h2>
         <div class="legend" id="radio-legend"></div>
       </div>
-      <canvas id="spec-c" class="spectrum" aria-label="Spectrum: what every stick hears now"></canvas>
-      <canvas id="wf-c" class="waterfall" aria-label="Waterfall: the whole window, the last few minutes"></canvas>
       <div class="wfz" id="wfz" hidden>
         <div class="wfz-main">
           <div class="wfz-head small"><b>Close up</b> <span class="dim" id="wfz-span"></span></div>
           <div class="chlab" id="wfz-lab"></div>
+          <canvas id="specz-c" class="spectrum zoom" aria-label="Spectrum: the monitored channels close up"></canvas>
           <canvas id="wfz-c" class="waterfall zoom" aria-label="Waterfall: the monitored channels close up"></canvas>
         </div>
         <div class="wfz-side">
-          <div class="blhead small"><b>Bursts, newest first</b><span class="dim">channel · strength · age</span></div>
+          <div class="blhead small"><b>Bursts, newest first</b><span class="dim">channel · <span title="How far the burst stood above the noise floor. Green: 15 dB or more (good). Amber: 6 to 15 dB (ok). Red: under 6 dB (poor). The bands Flood-Net's map uses.">strength</span> · age</span></div>
           <div class="blist" id="wfz-list"></div>
         </div>
       </div>
-      <div class="wf-now small" id="wf-now"></div>
       <div class="dim small" id="radio-foot"></div>
     </div>
 
+    <div class="duo-side">
     <!-- This Pi: its health and the packets that came in, on one time axis. -->
     <div class="card pi-card" id="pi-card">
       <div class="card-head">
@@ -83,6 +83,19 @@
     <div class="stats" id="stats"></div>
     <!-- Flood-Net and the software at a glance (web/board.js). -->
     <div class="stats glance" id="glance" aria-label="Flood-Net and the software at a glance"></div>
+    </div>
+    </div>
+
+    <div class="card radio whole" id="whole-card" hidden>
+      <div class="card-head">
+        <h2>Whole window <span class="dim small">— every stick's slice, the last few minutes</span></h2>
+        <div class="legend" id="whole-legend"></div>
+      </div>
+      <canvas id="spec-c" class="spectrum" aria-label="Spectrum: what every stick hears now"></canvas>
+      <canvas id="wf-c" class="waterfall" aria-label="Waterfall: the whole window, the last few minutes"></canvas>
+      <div class="wf-now small" id="wf-now"></div>
+      <div class="dim small" id="whole-foot"></div>
+    </div>
 
     <!-- The stations heard: who, how often, their signal and how they came (web/board.js, lib/heard.js). -->
     <div class="card" id="board-card">

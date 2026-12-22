@@ -1263,13 +1263,19 @@ function drawRadio() {
   if (!card || !S.status) return;
   const sticks = radioSticks(), R = S.radio;
   card.hidden = !sticks.length || !R.span;
+  if ($('#whole-card')) $('#whole-card').hidden = card.hidden;
   if (card.hidden) return;
+  if ($('#whole-legend')) setHtml($('#whole-legend'), sticks.map(st => '<span class="lg" style="--c: var(' + st.color + ')"><i></i>' + esc(st.d.name)
+    + ' <span class="dim">' + (st.lo / 1e6).toFixed(2) + '–' + (st.hi / 1e6).toFixed(2) + ' MHz</span></span>').join(''));
   setHtml($('#radio-legend'), sticks.map(st => '<span class="lg" style="--c: var(' + st.color + ')"><i></i>' + esc(st.d.name)
     + ' <span class="dim">' + (st.lo / 1e6).toFixed(2) + '–' + (st.hi / 1e6).toFixed(2) + ' MHz</span></span>').join(''));
   $('#radio-note').textContent = '— every stick\'s slice; dB over each stick\'s own noise floor';
   const span = Math.round((R.times[0] - R.times[R.times.length - 1]) / 1000), edges = edgeSpans(sticks, R.span[0], R.span[1]);
-  $('#radio-foot').textContent = 'Spectrum: a look every 2 s. Waterfall: ' + (span >= 60 ? 'the last ' + Math.round(span / 60) + ' min' : 'filling in')
-    + ' while this page is open, newest at the top. The close-up under it shows the monitored channels, every burst a dot (white: read, faint: a repeat, red: did not decode), named in the list beside it. Point at any of them for the frequency, the level and the channel.'
+  const mins = span >= 60 ? 'the last ' + Math.round(span / 60) + ' min' : 'filling in';
+  $('#radio-foot').textContent = 'Close up: the trace is a look every 2 s; the waterfall under it, ' + mins
+    + ' while this page is open, newest at the top. Every burst is a dot (white: read, faint: a repeat, red: did not decode), named in the list beside it.'
+    + ' Its strength, above the noise floor, is green at 15 dB or more, amber from 6 to 15 dB and red under 6 dB, the bands Flood-Net\'s map uses. Point at any of them for the frequency, the level and the channel.';
+  if ($('#whole-foot')) $('#whole-foot').textContent = 'Every stick\'s whole window: the trace a look every 2 s, the waterfall ' + mins + '. The dashed box is the close-up above.'
     + (edges.length ? ' Hatched: the edge of a stick\'s window, where a signal just beyond it folds back in — not a station of its own.' : '');
   drawSpec($('#spec-c'), sticks, R, edges);
   const wc = $('#wf-c'), hv = S.hover && S.hover.key === 'radio' ? S.hover : null;
@@ -1348,6 +1354,8 @@ function drawZoom(sticks, R, z) {
   const [lo, hi] = R.span, i0 = Math.max(0, Math.floor((z[0] - lo) / (hi - lo) * WF_COLS)), i1 = Math.min(WF_COLS, Math.ceil((z[1] - lo) / (hi - lo) * WF_COLS));
   const zlo = lo + i0 / WF_COLS * (hi - lo), zhi = lo + i1 / WF_COLS * (hi - lo);
   R.zoom = [zlo, zhi];
+  // The spectrum over the close-up, its channels labelled in the strip above.
+  drawSpec($('#specz-c'), sticks, Object.assign({}, R, { span: [zlo, zhi] }), [], true);
   $('#wfz-span').textContent = (zlo / 1e6).toFixed(3) + '–' + (zhi / 1e6).toFixed(3) + ' MHz · the monitored channels and ' + ZOOM_PAD_HZ / 1000 + ' kHz either side';
   const zc = $('#wfz-c'), hv = S.hover && S.hover.key === 'zoom' ? S.hover : null;
   zc.dataset.rows = WF_ROWS;
@@ -1409,7 +1417,7 @@ function drawZoom(sticks, R, z) {
   list.classList.toggle('flow', under);
   // Its head as tall as the channels' strip, so each burst sits level with its row.
   const bh = document.querySelector('.wfz-side .blhead');
-  if (bh) bh.style.height = under ? '' : lab.offsetHeight + 'px';
+  if (bh) bh.style.height = under ? '' : (lab.offsetHeight + ($('#specz-c') ? $('#specz-c').offsetHeight : 0)) + 'px';
   let lastY = -99;
   for (const m of marks) {
     if (m.hz < zlo || m.hz > zhi) continue;
@@ -1418,7 +1426,9 @@ function drawZoom(sticks, R, z) {
     if (y < lastY + 17) y = lastY + 17;
     if (under ? out.length >= 8 : y > lh - 16) break;
     lastY = y;
-    const f = fateOf(m.b), b = m.b, snr = b.peakDb != null && b.nfDb != null ? Math.round(b.peakDb - b.nfDb) + ' dB' : '';
+    const f = fateOf(m.b), b = m.b, sv = b.peakDb != null && b.nfDb != null ? Math.round(b.peakDb - b.nfDb) : null, snr = sv == null ? '' : sv + ' dB';
+    // Flood-Net's fade-margin bands: Good 15 dB or more, Ok 6 to 15, Poor under 6.
+    const band = sv == null ? '' : sv >= 15 ? ' good' : sv >= 6 ? ' ok' : ' poor';
     const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels) : f === 'rep' ? '↻ a repeat' : f === 'bad' ? 'did not decode' : 'decoding…';
     out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz') + '"><i class="' + f + '"></i><span class="bl-n">' + esc(name || '') + '</span>'
       + '<span class="bl-c">' + esc(Channels.mhz(m.hz)) + '</span><span class="bl-d">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '')) + '</span></div>');
@@ -1458,7 +1468,7 @@ function wireZoomHover() {
 // The spectrum: each stick's slice faintly, its trace in its colour (faint at
 // its window's edges), its channels labelled along the top (in rows, where
 // they would collide); edges: what only a window's edge reaches, hatched.
-function drawSpec(c, sticks, R, edges) {
+function drawSpec(c, sticks, R, edges, bare) {
   const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
   if (!w || !h) return;
   c.width = w * dpr; c.height = h * dpr;
@@ -1477,7 +1487,7 @@ function drawSpec(c, sticks, R, edges) {
     rowsEnd[r] = x + tw / 2;
     placed.push({ ch, text, x, r });
   }
-  const lh = h > 200 ? 15 : 13, top = Math.max(1, rowsEnd.length) * lh + 4, bottom = 16, ph = h - top - bottom;
+  const lh = h > 200 ? 15 : 13, top = bare ? 6 : Math.max(1, rowsEnd.length) * lh + 4, bottom = 16, ph = h - top - bottom;
   let peak = 30;
   for (const st of sticks) for (const v of st.sp.db) peak = Math.max(peak, v - st.floor);
   const ymax = Math.ceil(peak / 10) * 10, ymin = -5, Y = (v) => top + ph - (v - ymin) / (ymax - ymin) * ph;
@@ -1490,7 +1500,7 @@ function drawSpec(c, sticks, R, edges) {
   for (let v = 0; v <= ymax; v += ymax > 40 ? 20 : 10) {
     const y = Math.round(Y(v)) + 0.5;
     g.globalAlpha = 0.5; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.globalAlpha = 1;
-    g.fillText(v ? '+' + v + ' dB' : 'floor', 4, y - 3);
+    if (y - 3 >= 10) g.fillText(v ? '+' + v + ' dB' : 'floor', 4, y - 3);
   }
   const span = hi - lo, stepHz = [10e3, 25e3, 50e3, 100e3, 200e3, 250e3, 500e3, 1e6].find(s => span / s <= Math.max(2, w / 90)) || 1e6;
   g.textAlign = 'center';
@@ -1504,7 +1514,7 @@ function drawSpec(c, sticks, R, edges) {
     const cc = col(p.ch.st.color), x = Math.round(X(p.ch.hz)) + 0.5;
     g.strokeStyle = cc; g.globalAlpha = 0.55; g.setLineDash([2, 3]);
     g.beginPath(); g.moveTo(x, top - 2); g.lineTo(x, top + ph); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
-    g.fillStyle = cc; g.fillText(p.text, p.x, (p.r + 1) * lh);
+    if (!bare) { g.fillStyle = cc; g.fillText(p.text, p.x, (p.r + 1) * lh); }
   }
   // The traces.
   for (const st of sticks) {
