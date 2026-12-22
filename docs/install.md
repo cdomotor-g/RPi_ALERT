@@ -153,8 +153,23 @@ Every route but SSH runs `rpi-alert-update.service`, which downloads the release
 signature, and that it holds the version its tag names — keeps a copy of the version the Pi runs
 now, installs, and waits up to two minutes for the agent to answer as the new version. If it does
 not, that copy is put back (nothing is downloaded to do it). Settings, the queue and the receiver
-ids are kept.
+ids are kept. Then the new version's own updater is asked to look for releases: if it cannot find
+any while the old one still can, the Pi could not update itself again (0.24.0 was like that, and
+needed someone with SSH), so the old version is put back too.
 The outcome shows under Overview → This Pi → System and updates; the detail is in `journalctl -u rpi-alert-update`.
+
+### Beta releases
+
+A new release goes out as a **beta** first: a GitHub pre-release that only base stations on the
+beta channel take. Every other base station, and the set-up page, carries on with the latest stable
+release, because GitHub's "latest" never names a pre-release. Once the beta has run well on a beta
+station, it is **promoted**: the same release, the same signed files, becomes the latest for everyone
+(Actions → *promote-release* → Run workflow, or `gh workflow run promote-release.yml --ref main`).
+
+A base station is off the beta channel unless its own dashboard turns it on: Overview → This Pi →
+System and updates → *Take beta releases too*. It cannot be turned on from Flood-Net, which shows
+which stations are on it. `rpi-alert-update --check --channel beta` looks on the beta channel once,
+whatever the station is set to.
 
 Pis on 0.3.0 or earlier have no install button yet: install this once over SSH
 (`ssh = on` in `rpi-alert.conf` turns SSH on), and from then on the web page does it.

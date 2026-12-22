@@ -1,0 +1,63 @@
+name: promote-release
+
+# Makes a beta (a pre-release) the latest release, for every base station.
+# Nothing is rebuilt: it is the same tag and the same signed files the beta
+# stations ran, so what everyone gets is exactly what was tested.
+#
+#   Actions → promote-release → Run workflow (tag empty: the newest beta)
+#   gh workflow run promote-release.yml --ref main [-f tag=v0.27.0]
+#
+# Afterwards GitHub's "latest" names it, which is what every stable Pi's
+# updater, its nightly timer and the set-up page read; the set-up page is
+# rebuilt here so its download links move at once.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The beta to promote, e.g. v0.27.0. Empty: the newest beta.'
+        default: ''
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Promote the beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag=${INPUT_TAG:-}
+          if [ -z "$tag" ]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=20" \
+              --jq '[.[] | select(.draft | not) | select(.prerelease)][0].tag_name // ""')
+            [ -n "$tag" ] || { echo "::error::there is no beta (pre-release) to promote"; exit 1; }
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$tag is not a release tag like v0.27.0"; exit 1; }
+          rel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
+          id=$(jq -r .id <<<"$rel")
+          [ "$(jq -r .draft <<<"$rel")" = false ] || { echo "::error::$tag is a draft"; exit 1; }
+          [ "$(jq -r .prerelease <<<"$rel")" = true ] || { echo "::error::$tag is not a beta (it is already a full release)"; exit 1; }
+          # Only a release a Pi can verify: the signed tarball and its signature.
+          for a in "rpi-alert-$tag-src.tar.gz" "rpi-alert-$tag-src.tar.gz.sig"; do
+            jq -e --arg a "$a" 'any(.assets[]; .name == $a)' <<<"$rel" >/dev/null \
+              || { echo "::error::$tag has no $a, so no Pi could install it"; exit 1; }
+          done
+          # Never behind what everyone has now.
+          now=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -n "$now" ] && [ "$(printf '%s\n%s\n' "${now#v}" "${tag#v}" | sort -V | tail -1)" != "${tag#v}" ]; then
+            echo "::error::$tag is older than the latest release, $now — not promoting"; exit 1
+          fi
+          name="RPi ALERT $tag"
+          body=$(jq -r '.body // ""' <<<"$rel" | sed '/^\*\*Beta\.\*\*/,+1d')
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+            -F prerelease=false -f make_latest=true -f name="$name" -f body="$body" >/dev/null
+          echo "Promoted $tag: it is now the latest release (was ${now:-none})." | tee -a "$GITHUB_STEP_SUMMARY"
+          # An edit made with this job's token starts no other workflow, so the
+          # set-up page is asked for by name.
+          gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main || echo "::warning::could not start pages.yml; run it by hand"

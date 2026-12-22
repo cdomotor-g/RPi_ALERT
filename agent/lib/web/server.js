@@ -777,6 +777,17 @@ class WebServer {
       a.remote.slowAt = 0; a.remote.wantFull = true;
       return this.json(res, 200, await system.accessStatus());
     }
+    // The beta channel: this Pi takes test releases (GitHub pre-releases) too.
+    // Set here, on the Pi, never from Flood-Net: a station's owner chooses it.
+    if (p === '/api/system/update/channel' && req.method === 'POST') {
+      const channel = String(body.channel || '');
+      if (channel !== 'beta' && channel !== 'stable') return this.json(res, 400, { error: 'channel beta or stable' });
+      const r = await system.priv('update-channel', channel);
+      if (r.code !== 0) return this.json(res, 500, { error: (r.stderr || r.stdout).trim().slice(0, 300) || 'could not change the update channel' });
+      this.log.warn('update channel ' + channel + ' (from ' + this.whoAsks(req).from + ')');
+      a.remote.slowAt = 0; a.remote.wantFull = true;
+      return this.json(res, 200, await updateStatus());
+    }
     if (p === '/api/system/update/auto' && req.method === 'POST') {
       const on = !!body.on;
       const r = await system.priv('update-auto', on ? 'on' : 'off');

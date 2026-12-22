@@ -28,7 +28,8 @@
 #                             0.24.1 are refused: their updater cannot update again.
 #   update-releases           the releases there are, newest first (tag, date), one a line
 #   update-auto on|off        the nightly install-if-newer timer
-#   update-status             whether the timer is on and an install is running (the
+#   update-channel beta|stable  take test releases (beta) too, or stable ones only
+#   update-status             whether the timer is on, an install is running and the channel (the
 #                             outcome the agent reads itself: /var/lib/rpi-alert-update/status.json)
 #   access-status             who may log in over SSH, and how (JSON; docs/access.md)
 #   access-sync               fetch the GitHub and MegaNet key lists now
@@ -195,12 +196,22 @@ case "$verb" in
       off) exec systemctl disable --now rpi-alert-update-auto.timer ;;
       *) die "update-auto on|off" ;;
     esac ;;
+  update-channel)
+    # root's own file, which rpi-alert-update reads; no file is stable.
+    case "${1:-}" in beta|stable) ;; *) die "update-channel beta|stable" ;; esac
+    install -d -m 0755 -o root -g root /var/lib/rpi-alert-update || die "could not make /var/lib/rpi-alert-update"
+    printf '%s\n' "$1" > /var/lib/rpi-alert-update/channel.tmp && chmod 0644 /var/lib/rpi-alert-update/channel.tmp \
+      && mv -f /var/lib/rpi-alert-update/channel.tmp /var/lib/rpi-alert-update/channel || die "could not save the channel"
+    echo "update channel $1"; exit 0 ;;
   update-status)
-    # Two lines: the timer (enabled|disabled), the installer (running|idle). The
+    # Three lines: the timer (enabled|disabled), the installer (running|idle), the
+    # channel (beta|stable). The
     # last outcome is root's file, readable by all; the agent reads it itself
     # (it used to be read here, from the agent's own directory, as root).
     systemctl is-enabled rpi-alert-update-auto.timer 2>/dev/null || echo disabled
-    if systemctl is-active --quiet rpi-alert-update.service || systemctl is-active --quiet rpi-alert-update-auto.service; then echo running; else echo idle; fi ;;
+    if systemctl is-active --quiet rpi-alert-update.service || systemctl is-active --quiet rpi-alert-update-auto.service; then echo running; else echo idle; fi
+    ch=$(head -c 16 /var/lib/rpi-alert-update/channel 2>/dev/null | tr -d '[:space:]' || true)
+    if [ "$ch" = beta ]; then echo beta; else echo stable; fi ;;
   access-status) exec /usr/bin/node /opt/rpi-alert/bin/rpi-alert-access status ;;
   # Through its own unit, so the hourly timer and this share one log
   # (journalctl -u rpi-alert-access); start waits for the oneshot to finish.

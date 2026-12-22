@@ -1843,6 +1843,8 @@ async function loadUpdate() {
   try { u = await api('/api/system/update'); } catch (_) { return null; }
   const el = $('#update-state'), auto = $('#update-auto');
   auto.disabled = !u.available; auto.checked = !!u.auto;
+  const beta = $('#update-beta');
+  if (beta) { beta.disabled = !u.available; beta.checked = u.channel === 'beta'; $('#update-beta-hint').hidden = u.channel !== 'beta'; }
   if (!u.available) { el.textContent = 'Updates are managed by the Pi\'s system helper, which is not installed here' + (u.error ? ' (' + u.error + ')' : '') + '.'; return u; }
   const l = u.last;
   const last = l ? (UPDATE_STATES[l.state] || l.state) + ' ' + ago(Date.now() - l.at * 1000) + ': ' + l.message : '';
@@ -1908,6 +1910,15 @@ function bindUpdates() {
       $('#update-state').textContent = 'Installing ' + ref + '…';
       followUpdate();
     } catch (e) { flash($('#f-system'), e.message, false); }
+  });
+  $('#update-beta').addEventListener('change', async (e) => {
+    const on = e.target.checked;
+    if (on && !confirm('Put this station on the beta channel? It will take new releases while they are still being tested, before other stations get them.')) { e.target.checked = false; return; }
+    try {
+      await api('/api/system/update/channel', { method: 'POST', body: { channel: on ? 'beta' : 'stable' } });
+      $('#update-beta-hint').hidden = !on;
+      flash($('#f-system'), on ? 'This station now takes beta releases.' : 'This station now takes stable releases only.', true);
+    } catch (err) { e.target.checked = !on; flash($('#f-system'), err.message, false); }
   });
   $('#update-auto').addEventListener('change', async (e) => {
     const on = e.target.checked;

@@ -7,6 +7,17 @@
 #                                     automatic route: the web page, MegaNet, the card, the timer)
 #   sudo rpi-alert-update --ref v0.21.0  install that release (signed, like the latest)
 #   sudo rpi-alert-update --ref main  install the current main branch (testing)
+#   rpi-alert-update --channel beta|stable …  this once, look on that channel
+#
+# Channels. A Pi takes stable releases unless it was put on the beta channel
+# (rpi-alert-priv update-channel beta, from its own dashboard): a beta Pi also
+# takes the test releases, which go out as GitHub pre-releases and are promoted
+# to stable — the same signed files — once they have run well on a beta Pi.
+# GitHub's "latest" never names a pre-release, so a stable Pi never sees one.
+#
+# After an install, the new version's own updater is asked to look for
+# releases. If it cannot, while this one still can, the Pi could never update
+# itself again (0.24.0 was like that), so the version before is put back.
 #
 # The web page's "Install update", MegaNet's and the nightly timer run this
 # through rpi-alert-update.service, so restarting the agent mid-install does
@@ -24,13 +35,14 @@ REPO=${RPI_ALERT_REPO:-cdomotor-g/RPi_ALERT}
 # there would follow any link it planted.
 STATUS_DIR=/var/lib/rpi-alert-update
 STATUS=$STATUS_DIR/status.json
-CHECK=0; REF=""; IF_NEWER=0
+CHECK=0; REF=""; IF_NEWER=0; CHANNEL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK=1 ;;
     --if-newer) IF_NEWER=1 ;;
     --ref) REF=$2; shift ;;
-    *) echo "usage: rpi-alert-update [--check] [--if-newer] [--ref <tag|branch>]" >&2; exit 2 ;;
+    --channel) case "${2:-}" in beta|stable) CHANNEL=$2 ;; *) echo "--channel beta|stable" >&2; exit 2 ;; esac; shift ;;
+    *) echo "usage: rpi-alert-update [--check] [--if-newer] [--ref <tag|branch>] [--channel beta|stable]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -68,10 +80,36 @@ latest_release() {
   is_version "$v" || v=""
   printf '%s' "$v"
 }
+# Which releases this Pi takes: root's own file, "beta" or else stable.
+CHANNEL_FILE=${RPI_ALERT_CHANNEL_FILE:-$STATUS_DIR/channel}
+channel_setting() {
+  local c
+  c=$(head -c 16 "$CHANNEL_FILE" 2>/dev/null | tr -d '[:space:]' || true)
+  if [ "$c" = beta ]; then echo beta; else echo stable; fi
+}
+# The newest signed release of any kind, pre-releases (betas) included: GitHub's
+# list of releases, drafts left out, and only a release that carries its signed
+# tarball and signature. Plain versions rank above a -rc of the same number.
+beta_release() {
+  local v
+  v=$(curl -fsSL --max-time 20 --retry 2 --retry-delay 3 "https://api.github.com/repos/$REPO/releases?per_page=20" 2>/dev/null \
+    | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let L;try{L=JSON.parse(s)}catch(_){return}if(!Array.isArray(L))return;const P=v=>{const m=/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(v);return m&&[+m[1],+m[2],+m[3],m[4]||null]};const cmp=(a,b)=>{for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];if(a[3]===b[3])return 0;if(a[3]===null)return 1;if(b[3]===null)return -1;return a[3]<b[3]?-1:1};let best=null,bv="";for(const r of L){if(!r||r.draft||typeof r.tag_name!=="string")continue;const t=r.tag_name,v=t.slice(1),p=P(v);if(!p||t!=="v"+v)continue;const a=(r.assets||[]).map(x=>x&&x.name);if(!a.includes("rpi-alert-"+t+"-src.tar.gz")||!a.includes("rpi-alert-"+t+"-src.tar.gz.sig"))continue;if(!best||cmp(p,best)>0){best=p;bv=v}}process.stdout.write(bv)})' 2>/dev/null || true)
+  is_version "$v" || v=""
+  printf '%s' "$v"
+}
+[ -n "$CHANNEL" ] || CHANNEL=$(channel_setting)
 latest=$(latest_release)
+# A beta Pi takes the newer of the latest stable release and the newest beta,
+# so it is never held behind stable, and falls back to stable when the list
+# cannot be read.
+if [ "$CHANNEL" = beta ]; then
+  beta=$(beta_release)
+  if [ -n "$beta" ] && { [ -z "$latest" ] || [ "$(printf '%s\n%s\n' "$latest" "$beta" | sort -V | tail -1)" = "$beta" ]; }; then latest=$beta; fi
+fi
 
 if [ "$CHECK" = 1 ]; then
   echo "This Pi runs RPi ALERT $current."
+  [ "$CHANNEL" = beta ] && echo "It is on the beta channel: it takes test releases too."
   if [ -z "$latest" ]; then echo "No published release found (or no internet)."
   elif [ "$latest" = "$current" ]; then echo "That is the latest release."
   elif newer "$latest"; then echo "Release $latest is available."
@@ -193,21 +231,50 @@ healthy() {
   return 1
 }
 
+# Can the updater just installed update this Pi again? It must parse, run
+# --check, and find a release when this one can: 0.24.0 came up healthy but
+# could never install another release, and every Pi on it needed someone with
+# SSH to move it on. Says why on stdout, and fails, when it cannot.
+updater_works() {
+  local u="$PREFIX/libexec/rpi-alert-update" out
+  bash -n "$u" 2>/dev/null || { echo "its updater does not parse"; return 1; }
+  if ! out=$(timeout 180 bash "$u" --check 2>&1); then
+    echo "its updater stopped with an error ($(printf '%s' "$out" | tail -1 | tr -cd '[:alnum:] .,:()/_-' | cut -c1-120))"; return 1
+  fi
+  grep -q "^This Pi runs RPi ALERT " <<<"$out" || { echo "its updater did not say which version this Pi runs"; return 1; }
+  if grep -q "No published release found" <<<"$out"; then
+    # It found nothing: the internet, or the updater? Look again the old way.
+    [ -n "$latest" ] && [ -n "$(latest_release)" ] && { echo "its updater finds no releases, though there are"; return 1; }
+  fi
+  return 0
+}
+
 status running "Installing $REF (this Pi runs $current)" "$REF"
 trap - ERR
+broken=""
 if bash "$tmp/new/os/install.sh" --upgrade && new=$(version) && healthy "$new"; then
-  status ok "RPi ALERT is now $new (was $current)." "$new"
-  exit 0
+  if why=$(updater_works); then
+    status ok "RPi ALERT is now $new (was $current)." "$new"
+    exit 0
+  fi
+  broken=$why
+  echo "RPi ALERT $new came up, but $why: it could not update itself again."
+else
+  echo "The new version did not come up."
 fi
 
 if [ -n "$back" ]; then
-  echo "The new version did not come up; putting $back back (the copy kept from this Pi)."
+  echo "Putting $back back (the copy kept from this Pi)."
   if bash "$tmp/old/os/install.sh" --upgrade && healthy "$current"; then
-    status rolled-back "$REF did not start properly, so $current was put back. See: journalctl -u rpi-alert-update" "$REF"
+    if [ -n "$broken" ]; then
+      status rolled-back "$REF started, but $broken, so it could not update itself again; $current was put back. See: journalctl -u rpi-alert-update" "$REF"
+    else
+      status rolled-back "$REF did not start properly, so $current was put back. See: journalctl -u rpi-alert-update" "$REF"
+    fi
   else
     status failed "$REF did not start and putting $current back failed too. See: journalctl -u rpi-alert-update" "$REF"
   fi
 else
-  status failed "$REF did not start properly and there was no earlier version to put back. See: journalctl -u rpi-alert-update" "$REF"
+  status failed "$REF ${broken:-did not start properly} and there was no earlier version to put back. See: journalctl -u rpi-alert-update" "$REF"
 fi
 exit 1

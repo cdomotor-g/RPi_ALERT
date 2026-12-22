@@ -396,6 +396,8 @@
               <button type="button" id="update-install" hidden>Install update</button>
             </div>
             <label class="check"><input type="checkbox" id="update-auto"> Install new releases automatically (nightly, 3–4 am)</label>
+            <label class="check" title="A beta is a new release that goes to test stations first, before everyone else gets the same files. Leave this off unless this station is one the network's maintainer tests on."><input type="checkbox" id="update-beta"> Take beta releases too (test versions, before everyone else)</label>
+            <p class="hint small" id="update-beta-hint" hidden>This station is on the beta channel: it takes new releases while they are still being tried, so a fault may reach it first. If a beta cannot start, or cannot update itself again, the version before is put back.</p>
             <pre id="update-out" class="mono small" hidden></pre>
             <details class="sub-fold" id="update-pick">
               <summary>Install a chosen release (to go back to one, or to try one)</summary>

@@ -95,8 +95,8 @@ function lastUpdate(files) {
 async function updateStatus() {
   const r = await priv('update-status');
   if (r.code !== 0) return { available: false, error: (r.stderr || '').trim().slice(0, 300) || 'not available on this machine' };
-  const [timer = '', running = ''] = r.stdout.split('\n');
-  return { available: true, auto: timer.trim() === 'enabled', running: running.trim() === 'running', last: lastUpdate() };
+  const [timer = '', running = '', channel = ''] = r.stdout.split('\n');
+  return { available: true, auto: timer.trim() === 'enabled', running: running.trim() === 'running', channel: channel.trim() === 'beta' ? 'beta' : 'stable', last: lastUpdate() };
 }
 
 // rpi-alert-priv access-status: who may log in over SSH, and how (lib/access.js).

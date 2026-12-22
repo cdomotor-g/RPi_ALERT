@@ -12,6 +12,12 @@ name: build-image
 # The tag must be "v" + agent/package.json's version: the image files and the
 # Imager download links are named from it. Run without a tag, the images are
 # only kept as build artifacts.
+#
+# A release goes out as a BETA (a GitHub pre-release) unless channel is set to
+# stable: only base stations on the beta channel take it, and GitHub's "latest"
+# — which every other Pi, and the set-up page, reads — still names the last
+# stable release. Once it has run well on a beta station, promote-release.yml
+# makes the same release (the same signed files) the latest for everyone.
 
 on:
   push:
@@ -24,6 +30,11 @@ on:
       release_tag:
         description: 'Publish as this release (e.g. v0.2.0; must match agent/package.json). Empty: build only.'
         default: ''
+      channel:
+        description: 'beta (a pre-release, for base stations on the beta channel, promoted later) or stable (everyone, now)'
+        type: choice
+        options: [beta, stable]
+        default: beta
 
 permissions:
   contents: write
@@ -33,12 +44,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      channel: ${{ steps.tag.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
       - id: tag
         name: Release tag, checked against the agent's version
         env:
           INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
         run: |
           version=$(python3 -c "import json;print(json.load(open('agent/package.json'))['version'])")
           if [ "$GITHUB_REF_TYPE" = tag ]; then tag=$GITHUB_REF_NAME; else tag=$INPUT_TAG; fi
@@ -46,8 +59,11 @@ jobs:
             echo "::error::release tag $tag does not match agent/package.json version $version (expected v$version)"
             exit 1
           fi
+          # A pushed tag is a beta too; only "stable", chosen in Actions, skips it.
+          channel=beta; [ "${INPUT_CHANNEL:-}" = stable ] && channel=stable
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version $version, release tag: ${tag:-none (build only)}"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "version $version, release tag: ${tag:-none (build only)}, channel: $channel"
 
   image:
     needs: plan
@@ -131,8 +147,9 @@ jobs:
         with:
           tag_name: ${{ needs.plan.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: RPi ALERT ${{ needs.plan.outputs.tag }}
-          make_latest: true
+          name: RPi ALERT ${{ needs.plan.outputs.tag }}${{ needs.plan.outputs.channel == 'beta' && ' (beta)' || '' }}
+          prerelease: ${{ needs.plan.outputs.channel == 'beta' }}
+          make_latest: ${{ needs.plan.outputs.channel == 'stable' && 'true' || 'false' }}
           fail_on_unmatched_files: true
           files: |
             out/*.img.xz
@@ -140,6 +157,8 @@ jobs:
             out/os-list-*.json
             out/*-src.tar.gz*
           body: |
+            ${{ needs.plan.outputs.channel == 'beta' && '**Beta.** Only base stations on the beta channel take this release. Once it has run well on one, promote-release.yml makes these same files the latest release for every station.' || '' }}
+
             Raspberry Pi SD-card images for RPi ALERT ${{ needs.plan.outputs.tag }} — Raspberry Pi OS Lite with the RPi ALERT agent.
 
             * **rpi-alert-*-arm64.img.xz** — Pi 3, 3+, 4, 400, 5, 500, Zero 2 W, CM3/4/5 (recommended)
