@@ -368,7 +368,7 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
   .strip .tile:nth-last-child(-n+2) { border-bottom: 0; }
 }
 
-.wfz { display: grid; grid-template-columns: minmax(0, 1fr) 300px; margin: 4px 0 8px; }
+.wfz { display: grid; grid-template-columns: minmax(0, 1fr) 340px; margin: 4px 0 8px; }
 .wfz canvas.spectrum.zoom { height: 90px; border-radius: 0; }
 .bl-d.good { color: var(--ok); } .bl-d.ok { color: var(--warn); } .bl-d.poor { color: var(--bad); }
 .radio.whole canvas.spectrum { height: 120px; }
@@ -384,27 +384,28 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .wfz canvas.waterfall.zoom { height: 300px; border-radius: 0 0 0 8px; margin-bottom: 0; }
 .kiosk .wfz canvas.waterfall.zoom { height: 380px; }
 .chlab { position: relative; height: 40px; background: var(--panel2); border-radius: 8px 0 0 0; overflow: hidden; }
-.chlab .cl { position: absolute; transform: translateX(-50%); font-size: .75em; font-weight: 600; color: var(--c, var(--stick1)); white-space: nowrap; }
-.chlab .cl::after { content: ""; position: absolute; left: 50%; width: 1px; background: var(--c, var(--stick1)); opacity: .6; }
-.chlab .cl.r0 { top: 2px; } .chlab .cl.r0::after { top: 27px; height: 11px; }
-.chlab .cl.r1 { top: 31px; } .chlab .cl.r1::after { display: none; }
-.chlab.two { height: 62px; } .chlab.two .cl.r0::after { height: 33px; }
+.chlab .cl { position: absolute; font-size: .75em; font-weight: 600; color: var(--c, var(--stick1)); white-space: nowrap; text-align: center; overflow: visible; }
+/* Each label's line down to its channel, from under it to the strip's foot (lengths set in app.js). */
+.chlab .cl::after { content: ""; position: absolute; left: var(--at, 50%); top: 100%; width: 1px; height: var(--drop, 6px); background: var(--c, var(--stick1)); opacity: .55; }
 /* The repeater heard most on the channel, small, above its frequency. */
-.chlab .cl .rp { display: block; text-align: center; font-style: normal; font-weight: 500; font-size: .86em; color: var(--text); opacity: .85; line-height: 1.15; }
+.chlab .cl .rp { display: block; text-align: center; font-style: normal; font-weight: 500; font-size: .86em; color: var(--text); opacity: .85; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; }
 .chlab .cl .rp.none { color: var(--dim); }
 .chlab b { color: var(--alert2); font-weight: 700; }
 .wfz-side { display: flex; flex-direction: column; min-width: 0; padding-top: 25px; }
 .blhead { height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 10px; background: var(--panel2);
   border-left: 1px solid var(--line); border-radius: 0 8px 0 0; color: var(--dim); }
 .blhead b { color: var(--text); font-weight: 600; }
+.blhead .nowrap { white-space: nowrap; }
 .wfz-side .blhead { align-items: flex-end; padding-bottom: 8px; }
 .blist { position: relative; background: var(--panel2); border-radius: 0 0 8px 0; overflow: hidden; border-left: 1px solid var(--line); }
-.bl { position: absolute; left: 10px; right: 10px; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 38px 52px; gap: 8px; align-items: center;
+.bl { position: absolute; left: 10px; right: 10px; display: grid; grid-template-columns: 8px minmax(0, 1fr) 58px auto 38px 40px; gap: 6px; align-items: center;
   font-size: .8em; line-height: 16px; }
 .bl i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
-.bl i.ok { background: var(--ok); } .bl i.rep { background: color-mix(in srgb, var(--ok) 45%, var(--panel2)); } .bl i.bad { background: var(--bad); }
+.bl i.ok, .bl i.a2 { background: var(--ok); } .bl i.rep { background: color-mix(in srgb, var(--ok) 45%, var(--panel2)); } .bl i.bad { background: var(--bad); }
 .bl .bl-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bl-c, .bl-d, .bl-a { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.bl-v { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bl-v.none { color: var(--dim); font-weight: 400; }
 .bl-none { padding: 10px; }
 @media (max-width: 760px) {
   .wfz { grid-template-columns: 1fr; }

@@ -1285,7 +1285,7 @@ function drawRadio() {
   const span = Math.round((R.times[0] - R.times[R.times.length - 1]) / 1000), edges = edgeSpans(sticks, R.span[0], R.span[1]);
   const mins = span >= 60 ? 'the last ' + Math.round(span / 60) + ' min' : 'filling in';
   $('#radio-foot').textContent = 'Close up: the trace is a look every 2 s; the waterfall under it, ' + mins
-    + ' while this page is open, newest at the top. Every burst is a dot (white: read, faint: a repeat, red: did not decode), named in the list beside it.'
+    + ' while this page is open, newest at the top. Every burst is a dot (white: read, faint: a repeat, red: did not decode), named in the list beside it, on the frequency its carrier was measured at: a dot off its channel\'s line, joined to it, is a transmitter off frequency. A ring on the line is a burst not measured (still decoding, or two carriers in one).'
     + ' Its strength, above the noise floor, is green at 15 dB or more, amber from 6 to 15 dB and red under 6 dB, the bands Flood-Net\'s map uses. Point at any of them for the frequency, the level and the channel.';
   if ($('#whole-foot')) $('#whole-foot').textContent = 'Every stick\'s whole window: the trace a look every 2 s, the waterfall ' + mins + '. The dashed box is the close-up above.'
     + (edges.length ? ' Hatched: the edge of a stick\'s window, where a signal just beyond it folds back in — not a station of its own.' : '');
@@ -1356,6 +1356,22 @@ function channelRepeaters(chans, R) {
   });
 }
 
+// Where a burst's carrier was, Hz off its channel, as the Pi measured it
+// (lib/devices/carrier.js, to a few tens of Hz); null while it decodes, or for
+// a burst that was two carriers (a repeater keying up as the station let go).
+function burstOffHz(b) { return b && b.read && Number.isFinite(b.read.cfoHz) ? b.read.cfoHz : null; }
+function offText(hz) { return Math.abs(hz) >= 1000 ? (hz > 0 ? '+' : '−') + (Math.abs(hz) / 1000).toFixed(1) + ' kHz' : (hz > 0 ? '+' : hz < 0 ? '−' : '') + Math.abs(hz) + ' Hz'; }
+// What a burst carried: each reading's address and value, or a repeat's. → [{ aid, value }]
+function burstValues(b) {
+  // In the order the burst carried them (the Pi's own list), else as read since.
+  const who = b.heard && b.heard.some(w => w.value != null) ? b.heard : typeof burstWho === 'function' ? burstWho(b) : [];
+  const out = who.filter(w => w.value != null).map(w => ({ aid: w.aid, value: String(w.value) }));
+  if (!out.length && b.read && b.read.copied) for (const c of b.read.copied) if (c.value != null) out.push({ aid: c.aid, value: String(c.value) });
+  return out;
+}
+let labelMeterCtx = null;
+function labelMeter() { return labelMeterCtx || (labelMeterCtx = document.createElement('canvas').getContext('2d')); }
+
 // The close-up waterfall, the channels named above it, each burst a dot on its
 // channel, and beside it the bursts in a list at the height they came in.
 function drawZoom(sticks, R, z) {
@@ -1387,38 +1403,67 @@ function drawZoom(sticks, R, z) {
     const who = typeof burstWho === 'function' ? burstWho(b) : [];
     if (who.length) return 'ok';
     if (b.read && b.read.copies) return 'rep';
+    // ALERT2 frames that decoded but carried no reading this Pi keeps (a
+    // status frame, say) are not a failed burst.
+    if (b.read && b.read.alert2 && b.read.decoded) return 'a2';
     return b.read ? 'bad' : 'wait';
   };
+  // Each dot where its carrier was measured (burstOffHz: Hz off the channel),
+  // with a line back to the channel's own when it stands off it; a burst not
+  // measured (still decoding, or two carriers in one) is a ring on its channel.
   for (const m of marks) {
     if (m.hz < zlo || m.hz > zhi) continue;
-    const f = fateOf(m.b), x = X(m.hz) + 9 * dpr, y = (m.row + 0.5) * rowH;
-    g.fillStyle = f === 'ok' ? '#ffffff' : f === 'rep' ? 'rgba(255,255,255,0.6)' : f === 'bad' ? Charts.alpha('--bad', 1) : 'rgba(255,255,255,0.35)';
+    const f = fateOf(m.b), off = burstOffHz(m.b), x0 = X(m.hz), x = X(m.hz + (off || 0)), y = (m.row + 0.5) * rowH;
+    const col = f === 'ok' || f === 'a2' ? '#ffffff' : f === 'rep' ? 'rgba(255,255,255,0.6)' : f === 'bad' ? Charts.alpha('--bad', 1) : 'rgba(255,255,255,0.35)';
+    if (off == null) {
+      g.strokeStyle = col; g.lineWidth = 1.4 * dpr;
+      g.beginPath(); g.arc(x0, y, 2.8 * dpr, 0, 7); g.stroke();
+      continue;
+    }
+    if (Math.abs(x - x0) >= 1.5 * dpr) {
+      g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = dpr;
+      g.beginPath(); g.moveTo(x0, y); g.lineTo(x, y); g.stroke();
+    }
+    g.fillStyle = col;
     g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, 7); g.fill();
   }
   // The channels' names, each with the repeater heard most on it over the
-  // waterfall's time above it, in two tiers where they would touch.
+  // waterfall's time above it: each in the first row where it touches no
+  // other, as many rows as that takes, measured in the strip's own font. A
+  // line drops from each to its channel.
   const lab = $('#wfz-lab'), cw = zc.clientWidth || 1;
   const shown = chans.filter(c => c.hz >= zlo && c.hz <= zhi), rpt = channelRepeaters(shown, R);
-  const xs = shown.map(c => X(c.hz) / dpr);
-  let last = [-1e9, -1e9], tiers = 1;
-  const labs = shown.map((c, k) => {
-    const a2 = c.ch.counts && (c.ch.counts.alert2 || c.ch.counts.alert2Bad), x = xs[k], text = Channels.mhz(c.hz);
-    // A name may be as wide as the room to its neighbours, never past them.
-    const gap = Math.min(k ? x - xs[k - 1] : 1e9, k < xs.length - 1 ? xs[k + 1] - x : 1e9, Math.min(x, cw - x) * 2);
-    const room = Math.max(48, Math.min(150, gap * 1.8 - 8)), r = rpt[k];
-    let name = r ? r.name + (r.maybe ? '?' : '') : '—';
-    const max = Math.floor(room / 5.6);
-    if (name.length > max) name = name.slice(0, Math.max(3, max - 1)).trimEnd() + '…';
-    const w = Math.max(text.length * 6.6 + (a2 ? 22 : 0), name.length * 5.6) + 8, row = x - w / 2 < last[0] + 4 ? 1 : 0;
-    last[row] = x + w / 2;
-    if (row) tiers = 2;
-    const tip = r ? 'Most heard here over the waterfall\'s time: ' + r.name + (r.maybe ? ' (or straight: it sends on the frequency it listens on)' : '') + ' · ' + r.n + ' of ' + r.of + ' readings'
-      + (r.others.length ? '\nAlso: ' + r.others.map(o => o.name + ' ' + o.n).join(', ') : '')
-      : 'No reading through a repeater on this channel over the waterfall\'s time';
-    return '<span class="cl r' + row + '" title="' + esc(tip) + '" style="left:' + (x / cw * 100).toFixed(2) + '%;--c:var(' + c.st.color + ')">'
-      + '<i class="rp' + (r ? '' : ' none') + '">' + esc(name) + '</i>' + esc(text) + (a2 ? ' <b>A2</b>' : '') + '</span>';
+  const xs = shown.map(c => X(c.hz) / dpr), fs = parseFloat(getComputedStyle(lab).fontSize) || 15;
+  const mg = labelMeter(), font = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
+  const widthOf = (text, wt, k) => { mg.font = wt + ' ' + (fs * k).toFixed(2) + 'px ' + font; return mg.measureText(text).width; };
+  const TIER = Math.round(fs * 1.95), MAX_TIERS = 4, rights = [];
+  const items = shown.map((c, k) => {
+    const a2 = c.ch.counts && (c.ch.counts.alert2 || c.ch.counts.alert2Bad), x = xs[k], text = Channels.mhz(c.hz), r = rpt[k];
+    const full = r ? r.name + (r.maybe ? '?' : '') : '—';
+    const fw = widthOf(text, 600, 0.75) + (a2 ? widthOf(' A2', 700, 0.75) : 0);
+    // The repeater's name may run a little wider than its frequency, never past 150 px.
+    let name = full;
+    const nameMax = Math.max(fw + 24, Math.min(150, cw / 3));
+    while (name.length > 3 && widthOf(name, 500, 0.645) > nameMax) name = name.slice(0, -2).trimEnd() + '…';
+    const w = Math.max(fw, widthOf(name, 500, 0.645)) + 6;
+    // Kept inside the strip: a label at an edge leans in.
+    const left = Math.max(1, Math.min(cw - w - 1, x - w / 2));
+    let row = rights.findIndex(rr => left >= rr + 6);
+    if (row < 0) row = rights.length < MAX_TIERS ? rights.length : rights.indexOf(Math.min(...rights));
+    rights[row] = left + w;
+    return { c, r, a2, x, text, name, full, w, left, row };
   });
-  lab.classList.toggle('two', tiers === 2);
+  const tiers = Math.max(1, rights.length), LH = tiers * TIER + 10;
+  lab.style.height = LH + 'px';
+  const labs = items.map(o => {
+    const r = o.r, top = 2 + o.row * TIER, drop = LH - top - TIER + 4;
+    const tip = (r ? 'Most heard here over the waterfall\'s time: ' + r.name + (r.maybe ? ' (or straight: it sends on the frequency it listens on)' : '') + ' · ' + r.n + ' of ' + r.of + ' readings'
+      + (r.others.length ? '\nAlso: ' + r.others.map(oo => oo.name + ' ' + oo.n).join(', ') : '')
+      : 'No reading through a repeater on this channel over the waterfall\'s time') + '\n' + o.text + ' MHz';
+    return '<span class="cl" title="' + esc(tip) + '" style="left:' + (o.left / cw * 100).toFixed(2) + '%;top:' + top + 'px;width:' + Math.ceil(o.w) + 'px;--c:var(' + o.c.st.color + ');'
+      + '--at:' + (o.x - o.left).toFixed(1) + 'px;--drop:' + Math.max(0, drop) + 'px">'
+      + '<i class="rp' + (r ? '' : ' none') + '">' + esc(o.name) + '</i>' + esc(o.text) + (o.a2 ? ' <b>A2</b>' : '') + '</span>';
+  });
   setHtml(lab, labs.join(''));
   // The bursts beside it, each at the height it came in, pushed down where two would touch.
   // On a narrow screen the list sits under the close-up, not beside it: then
@@ -1441,9 +1486,13 @@ function drawZoom(sticks, R, z) {
     const f = fateOf(m.b), b = m.b, sv = b.peakDb != null && b.nfDb != null ? Math.round(b.peakDb - b.nfDb) : null, snr = sv == null ? '' : sv + ' dB';
     // Flood-Net's fade-margin bands: Good 15 dB or more, Ok 6 to 15, Poor under 6.
     const band = sv == null ? '' : sv >= 15 ? ' good' : sv >= 6 ? ' ok' : ' poor';
-    const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels) : f === 'rep' ? '↻ a repeat' : f === 'bad' ? 'did not decode' : 'decoding…';
-    out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz') + '"><i class="' + f + '"></i><span class="bl-n">' + esc(name || '') + '</span>'
-      + '<span class="bl-c">' + esc(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '')) + '</span></div>');
+    const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels) : f === 'rep' ? '↻ a repeat' : f === 'a2' ? 'ALERT2 frame' : f === 'bad' ? 'did not decode' : 'decoding…';
+    const vals = burstValues(b), off = burstOffHz(b);
+    const tip = hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz' + (off != null ? ' · carrier ' + offText(off) + ' off the channel' : b.read && b.read.cfoSplit ? ' · two carriers in one burst' : '')
+      + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '');
+    out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + esc(name || '') + '</span>'
+      + '<span class="bl-v' + (vals.length ? '' : ' none') + '">' + esc(vals.length ? vals[0].value : '—') + '</span>'
+      + '<span class="bl-c">' + esc(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span></div>');
   }
   if (under && out.length) list.style.height = (lastY + 24) + 'px';
   setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet while this page has been open.</div>');

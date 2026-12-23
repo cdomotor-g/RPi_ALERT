@@ -117,4 +117,14 @@ test('end to end: the station\'s reception carries cfo_hz, the repeater\'s copy 
   assert.ok(copy.ok && copy.detail.copy === 1 && Math.abs(copy.detail.cfo_hz + 600) <= 50, 'the repeater: ' + JSON.stringify(copy.detail));
   const readings = m.calls.filter(c => c.fn === 'ingest_http' && c.body).flatMap(c => c.body.payload.readings).filter(r => r.alert_id === 2088);
   assert.equal(readings.length, 1, 'one reading: ' + JSON.stringify(readings));
+  // The dashboard is told each burst's offset, so the close-up puts its dot
+  // there, and the repeat's value, for the bursts list.
+  const bursts = async () => (await (await fetch('http://127.0.0.1:' + port + '/api/readings')).json()).bursts || [];
+  assert.ok(await until(async () => (await bursts()).filter(b => b.read && b.read.cfoHz != null).length >= 2, 10000), JSON.stringify(await bursts()));
+  const told = (await bursts()).filter(b => b.read && b.read.cfoHz != null);
+  const st = told.find(b => b.read.readings), rep = told.find(b => b.read.copies && b.read.cfoHz < 0);  // (the fake loops: its station's burst comes round again as a repeat)
+  assert.ok(st && Math.abs(st.read.cfoHz - 400) <= 50 && st.heard[0].aid === '2088' && st.heard[0].value != null, 'the station\'s burst: ' + JSON.stringify(st));
+  assert.ok(rep && Math.abs(rep.read.cfoHz + 600) <= 50, 'the repeat\'s burst: ' + JSON.stringify(rep));
+  assert.deepEqual(rep.read.copied.map(c => c.aid), ['2088']);
+  assert.ok(rep.read.copied[0].value != null, JSON.stringify(rep.read.copied));
 });

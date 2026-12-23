@@ -214,7 +214,7 @@ class Agent extends EventEmitter {
       item.burstT = b.t;
       if (!b.heard) b.heard = [];
       item.burstFirst = b.heard.length === 0;
-      if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared });
+      if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared, value: item.eng });
     }
     // How it reached this Pi, so the close-up can name each channel's repeater.
     if (this.heard && this.heard.pathFor) {
@@ -279,6 +279,14 @@ class Agent extends EventEmitter {
     const receiver = session.name(), now = Date.now();
     const b = this.bursts.find(x => x.key === session.key && x.receiver === receiver && !x.read && now - x.t < 10000);
     if (!b) return;
+    // A repeat's value as the station's own reading would say it.
+    if (read.copied) {
+      const loc = this.location();
+      read.copied = read.copied.map(c => {
+        const st = this.stations.lookup(c.aid, loc.lat != null ? loc : null)[0] || null;
+        return { aid: c.aid, value: engValue((st && st.kind) || '', c.raw, null) };
+      });
+    }
     b.read = read;
     this.emit('burst-outcome', { t: b.t, key: b.key, receiver, read, heard: b.heard || null });
   }

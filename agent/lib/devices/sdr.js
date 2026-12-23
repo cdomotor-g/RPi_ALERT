@@ -255,8 +255,15 @@ class SdrChannel {
     }
     // What the burst came to, on the burst itself (the web page's burst
     // tables): a repeat of a reading already heard is decoded, not "nothing".
-    if (m.burst) this.agent.burstOutcome(this, { readings: m.readings.length, copies: (m.copies || []).length, shadows: (m.shadows || []).length,
-      alert2: a2 || 0, decoded: !!(m.all || m.readings.length || (m.copies || []).length || a2) });
+    // With where its carrier was (Hz off the channel: the close-up puts its dot
+    // there), from the legacy decoder's meter or, for ALERT2, its own carrier
+    // search; and a repeat's address and value, which are not readings.
+    const a2Hz = m.alert2 && Number.isFinite(m.alert2.cfoHz) && a2 ? m.alert2.cfoHz : null;
+    const offHz = cfoHz != null ? cfoHz : a2Hz;
+    if (m.burst) this.agent.burstOutcome(this, Object.assign({ readings: m.readings.length, copies: (m.copies || []).length, shadows: (m.shadows || []).length,
+      alert2: a2 || 0, decoded: !!(m.all || m.readings.length || (m.copies || []).length || a2) },
+      offHz != null ? { cfoHz: Math.round(offHz) } : c && !c.steady ? { cfoSplit: [c.head, c.tail] } : {},
+      (m.copies || []).length ? { copied: m.copies.slice(0, 4).map(r => ({ aid: String(r.sensorId), raw: r.value })) } : {}));
   }
 
   // receivers.sdr.decoder 'compare': the pipeline decoded this burst both ways

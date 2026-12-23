@@ -22,7 +22,7 @@ function burstWho(b) {
   const out = new Map();
   for (const r of S.readings) {
     if (r.burstT !== b.t || (b.key && r.receiverKey && r.receiverKey !== b.key)) continue;
-    out.set(String(r.alert_id), { aid: String(r.alert_id), name: r.station ? r.station.name : null, shared: r.shared || 0 });
+    out.set(String(r.alert_id), { aid: String(r.alert_id), name: r.station ? r.station.name : null, shared: r.shared || 0, value: r.eng != null ? r.eng : r.value_raw });
   }
   for (const h of b.heard || []) if (!out.has(h.aid)) out.set(h.aid, h);
   return [...out.values()];
@@ -105,7 +105,8 @@ function wfHoverLines(row, hz) {
     if (Math.abs(m.row - row) > 3 || Math.abs(m.hz - hz) > 8000) continue;
     const who = burstWho(m.b);
     out.push('Burst ' + hhmmss(m.b.t) + ': ' + (who.length ? who.map(w => (w.name || 'address') + ' (' + w.aid + ')' + (w.shared > 1 ? ' — or another station with this address' : '')).join(', ')
-      : m.b.read && m.b.read.copies ? 'a repeat of a reading already heard' : m.b.read ? 'nothing read' : 'still being decoded'));
+      : m.b.read && m.b.read.copies ? 'a repeat of a reading already heard' : m.b.read ? 'nothing read' : 'still being decoded')
+      + (burstOffHz(m.b) != null ? ' · carrier ' + offText(burstOffHz(m.b)) + ' off the channel' : ''));
     if (out.length >= 3) break;
   }
   return out;
