@@ -384,7 +384,7 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .wfz canvas.waterfall.zoom { height: 300px; border-radius: 0 0 0 8px; margin-bottom: 0; }
 .kiosk .wfz canvas.waterfall.zoom { height: 380px; }
 .chlab { position: relative; height: 40px; background: var(--panel2); border-radius: 8px 0 0 0; overflow: hidden; }
-.chlab .cl { position: absolute; font-size: .75em; font-weight: 600; color: var(--c, var(--stick1)); white-space: nowrap; text-align: center; overflow: visible; }
+.chlab .cl { position: absolute; font-size: .75em; font-weight: 600; color: var(--c, var(--stick1)); white-space: nowrap; text-align: center; overflow: visible; background: var(--panel2); border-radius: 3px; }
 /* Each label's line down to its channel, from under it to the strip's foot (lengths set in app.js). */
 .chlab .cl::after { content: ""; position: absolute; left: var(--at, 50%); top: 100%; width: 1px; height: var(--drop, 6px); background: var(--c, var(--stick1)); opacity: .55; }
 /* The repeater heard most on the channel, small, above its frequency. */

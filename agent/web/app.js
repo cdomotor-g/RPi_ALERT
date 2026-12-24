@@ -1471,33 +1471,51 @@ function drawZoom(sticks, R, z) {
   const xs = shown.map(c => X(c.hz) / dpr), fs = parseFloat(getComputedStyle(lab).fontSize) || 15;
   const mg = labelMeter(), font = getComputedStyle(document.documentElement).getPropertyValue('--font').trim() || 'sans-serif';
   const widthOf = (text, wt, k) => { mg.font = wt + ' ' + (fs * k).toFixed(2) + 'px ' + font; return mg.measureText(text).width; };
-  const TIER = Math.round(fs * 1.95), MAX_TIERS = 4, rights = [];
+  // A long repeater name is set on two lines, broken at the space that keeps
+  // the wider half narrowest, so its label takes less of the strip.
+  const TIER = Math.round(fs * 1.95), LINE = Math.round(fs * 0.645 * 1.15), MAX_TIERS = 4, rights = [], tall = [];
+  const fit = (t, max) => { while (t.length > 3 && widthOf(t, 500, 0.645) > max) t = t.slice(0, -2).trimEnd() + '…'; return t; };
   const items = shown.map((c, k) => {
     const a2 = c.ch.counts && (c.ch.counts.alert2 || c.ch.counts.alert2Bad), x = xs[k], text = Channels.mhz(c.hz), r = rpt[k];
     const full = r ? r.name + (r.maybe ? '?' : '') : '—';
     const fw = widthOf(text, 600, 0.75) + (a2 ? widthOf(' A2', 700, 0.75) : 0);
     // The repeater's name may run a little wider than its frequency, never past 150 px.
-    let name = full;
     const nameMax = Math.max(fw + 24, Math.min(150, cw / 3));
-    while (name.length > 3 && widthOf(name, 500, 0.645) > nameMax) name = name.slice(0, -2).trimEnd() + '…';
-    const w = Math.max(fw, widthOf(name, 500, 0.645)) + 6;
+    let lines = [full];
+    if (widthOf(full, 500, 0.645) > fw + 8) {
+      const words = full.split(' ');
+      let best = null;
+      for (let i = 1; i < words.length; i++) {
+        const a = words.slice(0, i).join(' '), b = words.slice(i).join(' '), m = Math.max(widthOf(a, 500, 0.645), widthOf(b, 500, 0.645));
+        if (!best || m < best.m) best = { m, l: [a, b] };
+      }
+      if (best && best.m < widthOf(full, 500, 0.645)) lines = best.l;
+    }
+    lines = lines.map(t => fit(t, nameMax));
+    const name = lines.join(' ');
+    const w = Math.max(fw, ...lines.map(t => widthOf(t, 500, 0.645))) + 6, h = TIER + (lines.length - 1) * LINE;
     // Kept inside the strip: a label at an edge leans in.
     const left = Math.max(1, Math.min(cw - w - 1, x - w / 2));
     let row = rights.findIndex(rr => left >= rr + 6);
     if (row < 0) row = rights.length < MAX_TIERS ? rights.length : rights.indexOf(Math.min(...rights));
     rights[row] = left + w;
-    return { c, r, a2, x, text, name, full, w, left, row };
+    tall[row] = Math.max(tall[row] || 0, h);
+    return { c, r, a2, x, text, name, lines, full, w, h, left, row };
   });
-  const tiers = Math.max(1, rights.length), LH = tiers * TIER + 10;
+  const tiers = Math.max(1, rights.length), tops = [2];
+  for (let i = 0; i < tiers; i++) tops[i + 1] = tops[i] + (tall[i] || TIER);
+  const LH = tops[tiers] + 8;
   lab.style.height = LH + 'px';
+  // Each lower row stands in front of the rows above it, on a patch of the
+  // strip's own colour, so a line from a label higher up breaks at the name.
   const labs = items.map(o => {
-    const r = o.r, top = 2 + o.row * TIER, drop = LH - top - TIER + 4;
+    const r = o.r, top = tops[o.row], drop = LH - top - o.h + 4;
     const tip = (r ? 'Most heard here over the waterfall\'s time: ' + r.name + (r.maybe ? ' (or straight: it sends on the frequency it listens on)' : '') + ' · ' + r.n + ' of ' + r.of + ' readings'
       + (r.others.length ? '\nAlso: ' + r.others.map(oo => oo.name + ' ' + oo.n).join(', ') : '')
       : 'No reading through a repeater on this channel over the waterfall\'s time') + '\n' + o.text + ' MHz';
-    return '<span class="cl" title="' + esc(tip) + '" style="left:' + (o.left / cw * 100).toFixed(2) + '%;top:' + top + 'px;width:' + Math.ceil(o.w) + 'px;--c:var(' + o.c.st.color + ');'
+    return '<span class="cl" title="' + esc(tip) + '" style="left:' + (o.left / cw * 100).toFixed(2) + '%;top:' + top + 'px;width:' + Math.ceil(o.w) + 'px;z-index:' + (o.row + 1) + ';--c:var(' + o.c.st.color + ');'
       + '--at:' + (o.x - o.left).toFixed(1) + 'px;--drop:' + Math.max(0, drop) + 'px">'
-      + '<i class="rp' + (r ? '' : ' none') + '">' + esc(o.name) + '</i>' + esc(o.text) + (o.a2 ? ' <b>A2</b>' : '') + '</span>';
+      + o.lines.map(t => '<i class="rp' + (r ? '' : ' none') + '">' + esc(t) + '</i>').join('') + esc(o.text) + (o.a2 ? ' <b>A2</b>' : '') + '</span>';
   });
   setHtml(lab, labs.join(''));
   // The bursts beside it, each at the height it came in, pushed down where two would touch.
