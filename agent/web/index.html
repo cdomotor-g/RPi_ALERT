@@ -55,11 +55,29 @@
           <canvas id="wfz-c" class="waterfall zoom" aria-label="Waterfall: the monitored channels close up"></canvas>
         </div>
         <div class="wfz-side">
-          <div class="blhead small"><b title="Newest first">Bursts</b><span class="dim nowrap"><span title="What the burst carried: its first reading's value (point at a row for every address and value). — when nothing was read.">value</span> · channel · <span title="How far the burst stood above the noise floor. Green: 15 dB or more (good). Amber: 6 to 15 dB (ok). Red: under 6 dB (poor). The bands Flood-Net's map uses.">strength</span> · age</span></div>
+          <div class="blhead small">
+            <!-- The key: the close-up's own marks, drawn the way the canvas draws them (app.js drawZoom). -->
+            <div class="wfkey" id="wfz-key" aria-label="Key to the close-up and the list">
+              <div class="kr"><b>Key</b>
+                <span class="k" title="A burst read: a station's reading came out of it"><svg class="ks" viewBox="0 0 20 12" aria-hidden="true"><rect width="20" height="12" rx="2"/><line class="ch" x1="10" y1="0" x2="10" y2="12"/><circle class="read" cx="10" cy="6" r="3.2"/></svg>read</span>
+                <span class="k" title="A repeat: the same message again, passed on by a repeater"><svg class="ks" viewBox="0 0 20 12" aria-hidden="true"><rect width="20" height="12" rx="2"/><line class="ch" x1="10" y1="0" x2="10" y2="12"/><circle class="rep" cx="10" cy="6" r="3.2"/></svg>a repeat</span>
+                <span class="k" title="Heard, but nothing came out of it"><svg class="ks" viewBox="0 0 20 12" aria-hidden="true"><rect width="20" height="12" rx="2"/><line class="ch" x1="10" y1="0" x2="10" y2="12"/><circle class="bad" cx="10" cy="6" r="3.2"/></svg>did not decode</span></div>
+              <div class="kr">
+                <span class="k" title="A ring on the channel's line: a burst whose carrier was not measured (still decoding, or two carriers in one)"><svg class="ks" viewBox="0 0 20 12" aria-hidden="true"><rect width="20" height="12" rx="2"/><line class="ch" x1="10" y1="0" x2="10" y2="12"/><circle class="ring" cx="10" cy="6" r="2.8"/></svg>not measured</span>
+                <span class="k" title="A dot off its channel's line, joined to it: the transmitter is off frequency by that much"><svg class="ks" viewBox="0 0 20 12" aria-hidden="true"><rect width="20" height="12" rx="2"/><line class="ch" x1="5" y1="0" x2="5" y2="12"/><line class="join" x1="5" y1="6" x2="14" y2="6"/><circle class="read" cx="14" cy="6" r="3.2"/></svg>off frequency</span></div>
+              <div class="kr">
+                <span class="k" title="In the list, the same three: read, a repeat, did not decode"><i class="ok"></i><i class="rep"></i><i class="bad"></i>the same, in the list</span>
+                <span class="k" title="In the list: a repeat, named by what it repeats">↻ a repeat</span>
+                <span class="k" title="On a channel's name: ALERT2 frames were heard on it"><b class="a2">A2</b> ALERT2 heard</span></div>
+              <div class="kr"><span class="k" title="How far a burst stood above the noise floor, in the bands Flood-Net's map uses">strength</span>
+                <span class="k bl-d good" title="15 dB or more over the noise floor: good">15+ dB</span>
+                <span class="k bl-d ok" title="6 to 15 dB over the noise floor: ok">6–15</span>
+                <span class="k bl-d poor" title="Under 6 dB over the noise floor: poor">under 6</span></div>
+            </div>
+            <div class="blrow"><b title="Newest first">Bursts</b><span class="dim nowrap"><span title="What the burst carried: its first reading's value (point at a row for every address and value). — when nothing was read.">value</span> · channel · <span title="How far the burst stood above the noise floor. Green: 15 dB or more (good). Amber: 6 to 15 dB (ok). Red: under 6 dB (poor). The bands Flood-Net's map uses.">strength</span> · age</span></div></div>
           <div class="blist" id="wfz-list"></div>
         </div>
       </div>
-      <div class="dim small" id="radio-foot"></div>
     </div>
 
     <div class="duo-side">

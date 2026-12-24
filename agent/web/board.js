@@ -58,6 +58,7 @@ function drawWfLabels(wc) {
   const placed = [], pad = 3 * dpr, hgt = 15 * dpr;
   let n = 0;
   for (const m of wfMarksInView()) {
+    if (m.row >= WF_ROWS) continue;
     if (n >= 30) break;
     const text = wfLabel(m.b, S.wfLabels);
     if (!text) continue;

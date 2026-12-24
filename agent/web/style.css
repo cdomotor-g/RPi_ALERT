@@ -375,9 +375,23 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 /* A wide screen (1600 px or more): the Radio card beside This Pi and the counts, using the whole width. */
 @media (min-width: 1600px) {
   main { max-width: none; }
-  .duo { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  .duo { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
   .duo > .card { margin: 0; }
   .duo-side .stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  /* The two columns one height, all of it used: the Radio card's close-up
+     waterfall and This Pi's plot grow into whatever the taller column leaves.
+     Neither canvas says how tall it is (contain: size), so neither can push the
+     row taller each time it is drawn. */
+  .duo > .radio { display: flex; flex-direction: column; }
+  .duo > .radio .wfz { flex: 1 1 auto; margin-bottom: 0; }
+  .duo .wfz-main { display: flex; flex-direction: column; }
+  .duo .wfz canvas.waterfall.zoom { flex: 1 1 0; height: auto; min-height: 300px; contain: size; }
+  .kiosk .duo .wfz canvas.waterfall.zoom { min-height: 380px; }
+  .duo-side { display: flex; flex-direction: column; }
+  .duo-side > :last-child { margin-bottom: 0; }
+  .duo-side .pi-card { flex: 1 1 auto; display: flex; flex-direction: column; }
+  .duo-side .pi-card canvas.pi-plot { flex: 1 1 0; height: auto; min-height: 330px; contain: size; }
+  .kiosk .duo-side .pi-card canvas.pi-plot { min-height: 380px; }
 }
 .wfz-head { padding: 2px 0 4px; }
 .wfz-main { min-width: 0; }
@@ -391,17 +405,33 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .chlab .cl .rp { display: block; text-align: center; font-style: normal; font-weight: 500; font-size: .86em; color: var(--text); opacity: .85; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; }
 .chlab .cl .rp.none { color: var(--dim); }
 .chlab b { color: var(--alert2); font-weight: 700; }
-.wfz-side { display: flex; flex-direction: column; min-width: 0; padding-top: 25px; }
-.blhead { height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 10px; background: var(--panel2);
-  border-left: 1px solid var(--line); border-radius: 0 8px 0 0; color: var(--dim); }
+/* The side column: the key and the list's head down to the waterfall's top
+   (its height set in app.js), then the list, as tall as what is left of the row. */
+.wfz-side { display: flex; flex-direction: column; min-width: 0; }
+.blhead { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; padding: 6px 10px 8px; background: var(--panel2);
+  border-left: 1px solid var(--line); border-radius: 0 8px 0 0; color: var(--dim); box-sizing: border-box; overflow: hidden; }
 .blhead b { color: var(--text); font-weight: 600; }
 .blhead .nowrap { white-space: nowrap; }
-.wfz-side .blhead { align-items: flex-end; padding-bottom: 8px; }
-.blist { position: relative; background: var(--panel2); border-radius: 0 0 8px 0; overflow: hidden; border-left: 1px solid var(--line); }
+.blrow { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.blist { position: relative; flex: 1 1 0; min-height: 0; background: var(--panel2); border-radius: 0 0 8px 0; overflow: hidden; border-left: 1px solid var(--line); }
+/* The key: the close-up's marks as the waterfall draws them, each on a chip of waterfall. */
+.wfkey { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1 1 auto; gap: 4px; font-size: .95em; line-height: 18px; }
+.wfkey .kr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.wfkey .k { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--text); }
+.wfkey .k.bl-d { font-variant-numeric: tabular-nums; font-weight: 600; }
+.wfkey .k.bl-d.good { color: var(--ok); } .wfkey .k.bl-d.ok { color: var(--warn); } .wfkey .k.bl-d.poor { color: var(--bad); }
+.wfkey svg.ks { width: 20px; height: 12px; flex: none; }
+.wfkey svg.ks rect { fill: #0b1c5c; }
+.wfkey svg.ks .ch { stroke: #5fc3ff; stroke-opacity: .8; stroke-width: 1; stroke-dasharray: 2 2; }
+.wfkey svg.ks .read { fill: #fff; } .wfkey svg.ks .rep { fill: rgba(255,255,255,.6); } .wfkey svg.ks .bad { fill: var(--bad); }
+.wfkey svg.ks .ring { fill: none; stroke: #fff; stroke-width: 1.4; }
+.wfkey svg.ks .join { stroke: rgba(255,255,255,.75); stroke-width: 1; }
+.wfkey i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.wfkey .a2 { color: var(--alert2); font-weight: 700; }
 .bl { position: absolute; left: 10px; right: 10px; display: grid; grid-template-columns: 8px minmax(0, 1fr) 58px auto 38px 40px; gap: 6px; align-items: center;
   font-size: .8em; line-height: 16px; }
 .bl i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
-.bl i.ok, .bl i.a2 { background: var(--ok); } .bl i.rep { background: color-mix(in srgb, var(--ok) 45%, var(--panel2)); } .bl i.bad { background: var(--bad); }
+.bl i.ok, .bl i.a2, .wfkey i.ok { background: var(--ok); } .bl i.rep, .wfkey i.rep { background: color-mix(in srgb, var(--ok) 45%, var(--panel2)); } .bl i.bad, .wfkey i.bad { background: var(--bad); }
 .bl .bl-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bl-c, .bl-d, .bl-a { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .bl-v { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -410,9 +440,8 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 @media (max-width: 760px) {
   .wfz { grid-template-columns: 1fr; }
   .wfz canvas.waterfall.zoom { border-radius: 0; }
-  .wfz-side { padding-top: 0; }
   .blhead, .blist { border-left: 0; border-radius: 0; }
-  .blist { border-radius: 0 0 8px 8px; }
+  .blist { border-radius: 0 0 8px 8px; flex: none; }
   .chlab { border-radius: 8px 8px 0 0; }
 }
 
