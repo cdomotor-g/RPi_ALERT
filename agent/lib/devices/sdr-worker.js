@@ -36,6 +36,7 @@ const Air = require('./alert2-air');
 const PREROLL_S = 0.15, HANG_S = 0.25, MAX_CLIP_S = 4;
 const ALERT2_MIN_MS = 100;  // a sync and a first block are 153 ms
 const SPEC_BINS = 256;
+const PEAK_HZ = 50;         // the close-up's own looks: about every 20 ms (0.32)
 
 let audioOn = !!(workerData && workerData.audio);
 let recordOn = !!(workerData && workerData.cfg && workerData.cfg.record);
@@ -83,7 +84,10 @@ const pipe = new AlertDsp.Pipeline((m) => {
         for (let j = 0; j < k; j++) mx = Math.max(mx, m.db[i * k + j]);
         out[i] = Math.round(mx * 10) / 10;
       }
-      parentPort.postMessage({ type: 'spectrum', db: out, floorDb: m.floorDb, peakDb: m.peakDb, rate: m.rate });
+      // With it, the strongest of the close-up's own looks since the last one:
+      // every bin, at the FFT's full detail (about 500 Hz a bin).
+      const pk = peak.take();
+      parentPort.postMessage({ type: 'spectrum', db: out, floorDb: m.floorDb, peakDb: m.peakDb, rate: m.rate, peak: pk }, pk ? [pk.buffer] : []);
       break;
     }
     case 'audio':
@@ -132,6 +136,7 @@ parentPort.on('message', (m) => {
   try {
     if (m.type === 'iq') {
       const u8 = new Uint8Array(m.buf);
+      if (pipe.cfg.specHz) peak.feed(u8);
       if (watch) watch.feed(u8);
       else {
         const t0 = shadow ? performance.now() : 0;
@@ -163,6 +168,58 @@ parentPort.on('message', (m) => {
     parentPort.postMessage({ type: 'error', message: String((e && e.stack) || e) });
   }
 });
+
+// The dashboard's close-up (0.32): the pipeline's own spectrum is a few looks
+// a second, averaged, so a burst between them is missed and one caught is
+// smeared. Here, PEAK_HZ looks a second at the stick's own samples, on the
+// pipeline's FFT size, window and scale, and the strongest each bin reached
+// is held until the next spectrum goes out. The first channel on a stick only
+// (specHz), and on every sample whether or not the pipeline is being fed.
+class PeakLooks {
+  constructor() { this.N = 0; this.ring = null; this.pos = 0; this.fill = 0; this.since = 0; this.hold = null; }
+  setup() {
+    const N = pipe.cfg.fftSize;
+    if (N === this.N && this.win === pipe.win) return;
+    this.N = N; this.win = pipe.win; this.ring = new Uint8Array(2 * N); this.pos = 0; this.fill = 0; this.since = 0;
+    this.re = new Float32Array(N); this.im = new Float32Array(N); this.hold = null;
+  }
+  feed(u8) {
+    this.setup();
+    const N = this.N, n = u8.length >> 1, step = Math.max(N, Math.round(pipe.cfg.deviceRate / PEAK_HZ));
+    for (let at = step - this.since; at <= n; at += step) {
+      if (at >= N) this.look(u8, at - N, 0);
+      else if (this.fill + at >= N) this.look(u8, 0, N - at);
+    }
+    this.since = (this.since + n) % step;
+    // The last N samples, for a look that starts in this chunk and ends in the next.
+    const from = Math.max(0, n - N);
+    for (let i = from; i < n; i++) { this.ring[2 * this.pos] = u8[2 * i]; this.ring[2 * this.pos + 1] = u8[2 * i + 1]; this.pos = (this.pos + 1) % N; }
+    this.fill = Math.min(N, this.fill + n);
+  }
+  // N samples: the ring's last `old`, then the chunk's from `start`.
+  look(u8, start, old) {
+    const N = this.N, re = this.re, im = this.im, w = this.win;
+    for (let k = 0; k < N; k++) {
+      let a, b;
+      if (k < old) { const p = 2 * ((this.pos - old + k + N) % N); a = this.ring[p]; b = this.ring[p + 1]; }
+      else { const p = 2 * (start + k - old); a = u8[p]; b = u8[p + 1]; }
+      re[k] = (a - 127.5) * w[k]; im[k] = (b - 127.5) * w[k];
+    }
+    AlertDsp.fft(re, im);
+    if (!this.hold) this.hold = new Float32Array(N);
+    const h = this.hold;
+    for (let k = 0; k < N; k++) { const pw = re[k] * re[k] + im[k] * im[k]; if (pw > h[k]) h[k] = pw; }
+  }
+  // dB, negative frequencies first (as the pipeline's spectrum), and start again.
+  take() {
+    const h = this.hold; if (!h) return null;
+    this.hold = null;
+    const N = this.N, half = N >> 1, out = new Float32Array(N), s = pipe.specNorm;
+    for (let k = 0; k < N; k++) out[k] = 10 * Math.log10(h[(k + half) % N] * s + 1e-20);
+    return out;
+  }
+}
+const peak = new PeakLooks();
 
 // Each burst's carrier offset, from the pipeline's discriminator (lib/devices/carrier.js).
 const meter = new CarrierMeter(pipe, AlertDsp.FS_BB);

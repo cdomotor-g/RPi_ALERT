@@ -1157,8 +1157,14 @@ function channelTable(d) {
 // a frequency in its middle, that is what is drawn; another stick's edge only
 // where no middle reaches, and hatched — at 18 Bateson (October 2026), 151.575
 // just past the top of a 240 kHz window showed as "packets" on 151.337.
+//
+// The close-up (0.32) has rows of its own, ZW_COLS across its span alone, from
+// the Pi's fine looks (status spectrum.zoom: about 500 Hz a bin, the strongest
+// of 50 looks a second since the last), with its own floor and colour scale:
+// a burst there is its own shape, not a bar. From a Pi without them, the
+// whole window's rows, cut down.
 
-const WF_ROWS = 120, WF_COLS = 720;
+const WF_ROWS = 120, WF_COLS = 720, ZW_COLS = 480;
 S.radio = { sig: '', rows: [], times: [], span: null, hi: 30, last: '', burstT: Date.now() };
 
 // The sticks with a spectrum now, each with its colour, slice and noise floor (its quietest fifth).
@@ -1169,8 +1175,9 @@ function radioSticks() {
     if (!sp || !sp.db || !sp.db.length || d.state === 'unplugged') continue;
     const sorted = Array.from(sp.db).sort((a, b) => a - b);
     const mid = SdrPlan.USABLE * sp.rate / 2;
+    const z = sp.zoom && sp.zoom.db && sp.zoom.db.length ? sp.zoom : null;
     out.push({ d, sp, color: stickColor(d), floor: sorted[Math.floor(sorted.length * 0.2)], lo: sp.centerHz - sp.rate / 2, hi: sp.centerHz + sp.rate / 2,
-      mlo: sp.centerHz - mid, mhi: sp.centerHz + mid });
+      mlo: sp.centerHz - mid, mhi: sp.centerHz + mid, z, zfloor: z ? Array.from(z.db).sort((a, b) => a - b)[Math.floor(z.db.length * 0.2)] : null });
   }
   return out;
 }
@@ -1208,12 +1215,24 @@ function levelAt(st, hz) {
   return f < 0 || f > 1 ? null : db[Math.min(db.length - 1, Math.round(f * (db.length - 1)))] - st.floor;
 }
 
+// dB over a stick's fine floor, the strongest of its fine bins from a to b
+// Hz; null where its fine looks do not reach.
+function zoomLevel(st, a, b) {
+  const z = st.z;
+  if (!z) return null;
+  const n = z.db.length, i0 = Math.round((a - z.lo) / z.binHz), i1 = Math.max(i0, Math.round((b - z.lo) / z.binHz));
+  if (i1 < 0 || i0 > n - 1) return null;
+  let mx = -Infinity;
+  for (let i = Math.max(0, i0); i <= Math.min(n - 1, i1); i++) if (z.db[i] > mx) mx = z.db[i];
+  return mx - st.zfloor;
+}
+
 function collectSpectra() {
   const sticks = radioSticks(), R = S.radio;
   if (!sticks.length) return;
-  const lo = Math.min(...sticks.map(s => s.lo)), hi = Math.max(...sticks.map(s => s.hi));
-  const sig = sticks.map(s => s.d.key + ':' + s.sp.centerHz + ':' + s.sp.rate).join('|');
-  if (sig !== R.sig) Object.assign(R, { sig, rows: [], times: [], marks: [], span: [lo, hi], last: '', burstT: Date.now() - 2000 });
+  const lo = Math.min(...sticks.map(s => s.lo)), hi = Math.max(...sticks.map(s => s.hi)), zs = zoomSpan(sticks, { span: [lo, hi] });
+  const sig = sticks.map(s => s.d.key + ':' + s.sp.centerHz + ':' + s.sp.rate).join('|') + '|' + (zs ? zs.join(':') : '');
+  if (sig !== R.sig) Object.assign(R, { sig, rows: [], zrows: [], times: [], marks: [], span: [lo, hi], zspan: zs, zhi: 30, last: '', burstT: Date.now() - 2000 });
   const fp = sticks.map(s => s.sp.db.slice(0, 6).join(',') + s.sp.db[s.sp.db.length >> 1]).join('|');
   if (fp === R.last) return;
   R.last = fp;
@@ -1247,6 +1266,22 @@ function collectSpectra() {
     if (snr > top) top = snr;
   }
   if (S.bursts.length) R.burstT = Math.max(R.burstT, S.bursts[0].t);
+  // The close-up's row: the fine looks where there are any, else this row cut down.
+  if (zs) {
+    const zrow = new Float32Array(ZW_COLS), cw = (zs[1] - zs[0]) / ZW_COLS, fine = sticks.some(st => st.z);
+    let ztop = 20;
+    for (let j = 0; j < ZW_COLS; j++) {
+      const a = zs[0] + j * cw;
+      let v = NaN;
+      if (fine) for (const st of sticks) { const x = zoomLevel(st, a, a + cw); if (x != null && !(x <= v)) v = x; }
+      else v = row[Math.min(WF_COLS - 1, Math.floor((a + cw / 2 - lo) / (hi - lo) * WF_COLS))];
+      zrow[j] = v;
+      if (v > ztop) ztop = v;
+    }
+    R.zrows.unshift(zrow);
+    if (R.zrows.length > WF_ROWS) R.zrows.length = WF_ROWS;
+    R.zhi = R.zrows.length > 1 ? R.zhi * 0.85 + Math.min(60, ztop) * 0.15 : Math.min(60, ztop);
+  }
   R.rows.unshift(row); R.times.unshift(rowT);
   if (R.rows.length > WF_ROWS) { R.rows.length = WF_ROWS; R.times.length = WF_ROWS; }
   const oldest = R.times[R.times.length - 1];
@@ -1284,7 +1319,8 @@ function drawRadio() {
   $('#radio-note').textContent = '— every stick\'s slice; dB over each stick\'s own noise floor';
   const span = Math.round((R.times[0] - R.times[R.times.length - 1]) / 1000), edges = edgeSpans(sticks, R.span[0], R.span[1]);
   const mins = span >= 60 ? 'the last ' + Math.round(span / 60) + ' min' : 'filling in';
-  $('#radio-foot').textContent = 'Close up: the trace is a look every 2 s; the waterfall under it, ' + mins
+  const fineNow = sticks.some(st => st.z);
+  $('#radio-foot').textContent = 'Close up: ' + (fineNow ? 'the trace is the strongest of 50 looks a second over the last 2 s, a point every 0.5 kHz; the waterfall under it, a row of those every 2 s, ' : 'the trace is a look every 2 s; the waterfall under it, ') + mins
     + ' while this page is open, newest at the top. Every burst is a dot (white: read, faint: a repeat, red: did not decode), named in the list beside it, on the frequency its carrier was measured at: a dot off its channel\'s line, joined to it, is a transmitter off frequency. A ring on the line is a burst not measured (still decoding, or two carriers in one).'
     + ' Its strength, above the noise floor, is green at 15 dB or more, amber from 6 to 15 dB and red under 6 dB, the bands Flood-Net\'s map uses. Point at any of them for the frequency, the level and the channel.';
   if ($('#whole-foot')) $('#whole-foot').textContent = 'Every stick\'s whole window: the trace a look every 2 s, the waterfall ' + mins + '. The dashed box is the close-up above.'
@@ -1379,15 +1415,14 @@ function drawZoom(sticks, R, z) {
   if (!box) return;
   box.hidden = !z;
   if (!z) return;
-  const [lo, hi] = R.span, i0 = Math.max(0, Math.floor((z[0] - lo) / (hi - lo) * WF_COLS)), i1 = Math.min(WF_COLS, Math.ceil((z[1] - lo) / (hi - lo) * WF_COLS));
-  const zlo = lo + i0 / WF_COLS * (hi - lo), zhi = lo + i1 / WF_COLS * (hi - lo);
+  const zs = R.zspan && R.zrows && R.zrows.length ? R.zspan : z, zlo = zs[0], zhi = zs[1];
   R.zoom = [zlo, zhi];
   // The spectrum over the close-up, its channels labelled in the strip above.
   drawSpec($('#specz-c'), sticks, Object.assign({}, R, { span: [zlo, zhi] }), [], true);
   $('#wfz-span').textContent = (zlo / 1e6).toFixed(3) + '–' + (zhi / 1e6).toFixed(3) + ' MHz · the monitored channels and ' + ZOOM_PAD_HZ / 1000 + ' kHz either side';
   const zc = $('#wfz-c'), hv = S.hover && S.hover.key === 'zoom' ? S.hover : null;
   zc.dataset.rows = WF_ROWS;
-  Charts.waterfall(zc, R.rows.map(r => r.subarray(i0, i1)), 0, Math.max(20, R.hi), hv ? { x: (hv.hz - zlo) / (zhi - zlo), row: hv.row } : null);
+  Charts.waterfall(zc, R.zrows && R.zrows.length ? R.zrows : [new Float32Array(ZW_COLS).fill(NaN)], 0, Math.max(20, R.zhi), hv ? { x: (hv.hz - zlo) / (zhi - zlo), row: hv.row } : null);
   const g = zc.getContext('2d'), dpr = window.devicePixelRatio || 1, W = zc.width, H = zc.height, rowH = H / WF_ROWS;
   const X = (hz) => (hz - zlo) / (zhi - zlo) * W;
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1511,8 +1546,8 @@ function wireZoomHover() {
     const r = zc.getBoundingClientRect();
     const fx = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), fy = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
     const hz = R.zoom[0] + fx * (R.zoom[1] - R.zoom[0]), row = Math.floor(fy * WF_ROWS);
-    if (row >= R.rows.length) { leave(); return; }
-    const v = R.rows[row][Math.min(WF_COLS - 1, Math.floor((hz - R.span[0]) / (R.span[1] - R.span[0]) * WF_COLS))];
+    if (!R.zrows || row >= R.zrows.length) { leave(); return; }
+    const v = R.zrows[row][Math.min(ZW_COLS - 1, Math.floor(fx * ZW_COLS))];
     const lines = [(hz / 1e6).toFixed(4) + ' MHz · ' + (v === v ? v.toFixed(1) + ' dB over the floor' : 'no stick hears it'), ago(Date.now() - R.times[row]) + ' (' + new Date(R.times[row]).toLocaleTimeString() + ')'];
     if (typeof wfHoverLines === 'function') lines.push(...wfHoverLines(row, hz));
     const ch = nearestChannel(radioSticks(), hz);
@@ -1549,8 +1584,10 @@ function drawSpec(c, sticks, R, edges, bare) {
     placed.push({ ch, text, x, r });
   }
   const lh = h > 200 ? 15 : 13, top = bare ? 6 : Math.max(1, rowsEnd.length) * lh + 4, bottom = 16, ph = h - top - bottom;
+  // The close-up draws each stick's fine looks where it has them.
+  const fine = (st) => bare && st.z ? st.z : null;
   let peak = 30;
-  for (const st of sticks) for (const v of st.sp.db) peak = Math.max(peak, v - st.floor);
+  for (const st of sticks) { const f = fine(st); if (f) { for (const v of f.db) peak = Math.max(peak, v - st.zfloor); } else for (const v of st.sp.db) peak = Math.max(peak, v - st.floor); }
   const ymax = Math.ceil(peak / 10) * 10, ymin = -5, Y = (v) => top + ph - (v - ymin) / (ymax - ymin) * ph;
   // Slices.
   for (const st of sticks) { g.fillStyle = Charts.alpha(st.color, 0.07); g.fillRect(X(st.lo), top, X(st.hi) - X(st.lo), ph); }
@@ -1579,9 +1616,9 @@ function drawSpec(c, sticks, R, edges, bare) {
   }
   // The traces.
   for (const st of sticks) {
-    const db = st.sp.db, n = db.length, path = new Path2D();
+    const f = fine(st), db = f ? f.db : st.sp.db, n = db.length, path = new Path2D(), fl = f ? st.zfloor : st.floor;
     for (let i = 0; i < n; i++) {
-      const x = X(st.lo + i / (n - 1) * (st.hi - st.lo)), y = Y(Math.max(ymin, db[i] - st.floor));
+      const x = X(f ? f.lo + i * f.binHz : st.lo + i / (n - 1) * (st.hi - st.lo)), y = Y(Math.max(ymin, db[i] - fl));
       i ? path.lineTo(x, y) : path.moveTo(x, y);
     }
     g.strokeStyle = col(st.color); g.lineWidth = 1.4; g.lineJoin = 'round';

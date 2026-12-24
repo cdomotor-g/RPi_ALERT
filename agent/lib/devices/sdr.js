@@ -67,6 +67,7 @@ const STALL_MS = 10000;
 const BIAST_MS = 5000;      // rtl_biast opens the stick, sets a pin and closes it: well under a second
 const FORMAT_SHORT = { BINARY: 'ABF', ENHANCED_IFLOWS: 'EIF', ASCII: 'ASCII' };
 const MAX_RETARGETS = 4;
+const ZOOM_PAD_HZ = 30e3;   // the dashboard's close-up: this much either side of the outermost channels
 // Seconds of samples a decoder may fall behind before its input is dropped:
 // twenty, each channel — a burst decode on a busy Pi holds its decoder up for
 // seconds at a time (a long ALERT2 frame gets the legacy decoder's 45 tries
@@ -376,7 +377,7 @@ class SdrSession extends EventEmitter {
     this.stderr = [];
     this.tuner = null;
     this.model = null;
-    this.spectrum = null;
+    this.spectrum = null; this.peaks = null;
     this.counts = { restarts: 0 };
     this.stopped = !!(opts && opts.absent);
     this.timer = null;
@@ -769,7 +770,15 @@ class SdrSession extends EventEmitter {
     if (m.type === 'fed') { ch.backlog = Math.max(0, ch.backlog - m.bytes); return; }
     if (m.type === 'level') { ch.level = m.level; return; }
     // The whole slice is the same for every channel: drawn from the first.
-    if (m.type === 'spectrum') { if (ch === this.spectrumSource()) { this.spectrum = m; this.holdSpectrum(m); } return; }
+    if (m.type === 'spectrum') {
+      if (ch === this.spectrumSource()) {
+        // The close-up's fine looks (0.32): the last two kept, so the page,
+        // which asks every 2 s, misses none of them.
+        if (m.peak) this.peaks = [this.peaks && this.peaks.length ? this.peaks[this.peaks.length - 1] : null, m.peak].filter(Boolean);
+        this.spectrum = m; this.holdSpectrum(m);
+      }
+      return;
+    }
     if (m.type === 'audio') { this.agent.audio && this.agent.audio.live(m.pcm, m.rate); return; }
     if (m.type === 'error') { ch.log.error('decoder: ' + m.message); return; }
     if (m.type === 'recording') { if (this.agent.recorder) this.agent.recorder.save(ch, m); return; }
@@ -783,6 +792,25 @@ class SdrSession extends EventEmitter {
     }
     if (m.type === 'watchCheck') { ch.onWatchCheck(m); return; }
     if (m.type === 'decode') ch.onDecode(m);
+  }
+
+  // The dashboard's close-up (0.32): the fine looks over the stick's in-band
+  // channels and ZOOM_PAD_HZ either side, the strongest of the last two, a
+  // bin about 500 Hz. { lo, binHz, db } — lo the first bin's centre.
+  zoomSpectrum(c) {
+    const ps = this.peaks, chs = this.channels.filter(ch => ch.spec.inBand).map(ch => ch.spec.freqHz);
+    if (!ps || !ps.length || !chs.length) return null;
+    const N = ps[ps.length - 1].length, rate = this.spectrum.rate, binHz = rate / N, start = c.centerHz - rate / 2;
+    const i0 = Math.max(0, Math.floor((Math.min(...chs) - ZOOM_PAD_HZ - start) / binHz));
+    const i1 = Math.min(N - 1, Math.ceil((Math.max(...chs) + ZOOM_PAD_HZ - start) / binHz));
+    if (i1 <= i0) return null;
+    const db = new Array(i1 - i0 + 1);
+    for (let i = i0; i <= i1; i++) {
+      let mx = -200;
+      for (const p of ps) if (p.length === N && p[i] > mx) mx = p[i];
+      db[i - i0] = Math.round(mx * 10) / 10;
+    }
+    return { lo: start + i0 * binHz, binHz, db };
   }
 
   // The slice's spectrum, the strongest each bin has been since MegaNet last
@@ -895,7 +923,7 @@ class SdrSession extends EventEmitter {
       channels: this.channels.map(ch => ch.status(plugged)),
       level: lv && plugged ? { dbfs: round(lv.dbfs), clipPct: round(lv.clipPct, 2), chDb: round(lv.chDb), nfDb: round(lv.nfDb), open: lv.open } : null,
       spectrum: this.spectrum && plugged ? { db: this.spectrum.db, rate: this.spectrum.rate, centerHz: c.centerHz, channelHz: c.freqHz,
-        channelsHz: this.channels.filter(ch => ch.spec.inBand).map(ch => ch.spec.freqHz) } : null,
+        channelsHz: this.channels.filter(ch => ch.spec.inBand).map(ch => ch.spec.freqHz), zoom: this.zoomSpectrum(c) } : null,
       counts, lastDecode: latest('lastDecode'), lastBurst: latest('lastBurst'), stderr: this.stderr.slice(-5),
       tuneHelp: plugged ? this.tuneHelp.status(c, lv) : null,
       // Its decoders together, in cores of this Pi; and the busiest of them.
