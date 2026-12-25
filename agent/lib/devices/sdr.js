@@ -264,7 +264,8 @@ class SdrChannel {
     if (m.burst) this.agent.burstOutcome(this, Object.assign({ readings: m.readings.length, copies: (m.copies || []).length, shadows: (m.shadows || []).length,
       alert2: a2 || 0, decoded: !!(m.all || m.readings.length || (m.copies || []).length || a2) },
       offHz != null ? { cfoHz: Math.round(offHz) } : c && !c.steady ? { cfoSplit: [c.head, c.tail] } : {},
-      (m.copies || []).length ? { copied: m.copies.slice(0, 4).map(r => ({ aid: String(r.sensorId), raw: r.value })) } : {}));
+      (m.copies || []).length ? { copied: m.copies.slice(0, 4).map(r => ({ aid: String(r.sensorId), raw: r.value })) } : {},
+      (m.alert2Copies || []).length ? { a2copied: m.alert2Copies } : {}));
   }
 
   // receivers.sdr.decoder 'compare': the pipeline decoded this burst both ways
@@ -320,6 +321,10 @@ class SdrChannel {
         line: 'SDR,ALERT2,' + r.alert_id + ',' + r.value_raw + ',src=' + r.source + (r.path.length ? ',path=' + r.path.join('-') : '')
           + (r.stamp != null ? ',stamp=' + r.stamp : '') + ',before=' + r.before + ',mhz=' + at.freq });
     }
+    // A reading again, by another path (each PDU is relayed along several):
+    // not a reading, but the burst's list names what it repeats.
+    m.alert2Copies = out.receptions.filter(rx => rx.alert_id != null && rx.detail && rx.detail.duplicate && !rx.detail.test)
+      .slice(0, 4).map(rx => ({ aid: String(rx.alert_id), raw: rx.value_raw }));
     for (const rx of out.receptions) {
       this.agent.deviceReception(this, Object.assign({ protocol: 'alert2', level_dbfs: at.level, ts: at.ts }, rx,
         { detail: Object.assign({ fmt: 'ALERT2', nf_dbfs: at.nf, snr_db: at.snr, freq_mhz: at.freq }, rx.detail) }));

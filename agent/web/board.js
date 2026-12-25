@@ -23,7 +23,7 @@ function burstWho(b) {
   for (const r of S.readings) {
     if (r.burstT !== b.t || (b.key && r.receiverKey && r.receiverKey !== b.key)) continue;
     out.set(String(r.alert_id), { aid: String(r.alert_id), name: r.station ? r.station.name : null, shared: r.shared || 0, value: r.eng != null ? r.eng : r.value_raw,
-      logo: r.station && r.station.logo || null, owner: r.station && r.station.owner || null });
+      logo: r.station && r.station.logo || null, owner: r.station && r.station.owner || null, kind: r.kind || null, protocol: r.protocol || null });
   }
   for (const h of b.heard || []) if (!out.has(h.aid)) out.set(h.aid, h);
   return [...out.values()];

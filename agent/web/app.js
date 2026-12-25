@@ -1562,15 +1562,26 @@ function drawZoom(sticks, R, z) {
     if (y < lastY + 17) y = lastY + 17;
     if (under ? out.length >= 8 : y > lh - 16) break;
     lastY = y;
-    const f = fateOf(m.b), b = m.b, sv = b.peakDb != null && b.nfDb != null ? Math.round(b.peakDb - b.nfDb) : null, snr = sv == null ? '' : sv + ' dB';
+    const f = fateOf(m.b), b = m.b, sv = b.peakDb != null && b.nfDb != null ? Math.round(b.peakDb - b.nfDb) : null, snr = sv == null ? '' : String(sv);
     // Flood-Net's fade-margin bands: Good 15 dB or more, Ok 6 to 15, Poor under 6.
     const band = sv == null ? '' : sv >= 15 ? ' good' : sv >= 6 ? ' ok' : ' poor';
-    const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels) : f === 'rep' ? '↻ a repeat' : f === 'a2' ? 'ALERT2 frame' : f === 'bad' ? 'did not decode' : 'decoding…';
+    // The one address the row speaks for: its name, its value and its type are
+    // all that address's (wfLabel names the first, and "+N" counts the rest).
     const vals = burstValues(b), off = burstOffHz(b);
+    const who = f === 'ok' ? burstWho(b) : [], a2c = b.read && b.read.a2copied && b.read.a2copied.length ? b.read.a2copied : null;
+    const lead = who[0] || (f === 'a2' && a2c ? a2c[0] : f === 'rep' && b.read && b.read.copied ? b.read.copied[0] : null);
+    const shown = lead ? (vals.find(v => v.aid === lead.aid) || (lead.value != null ? { aid: lead.aid, value: String(lead.value) } : vals[0])) : vals[0];
+    const isA2 = f === 'a2' || !!(lead && lead.protocol === 'alert2');
+    const a2more = a2c && a2c.length > 1 ? ' +' + (a2c.length - 1) : '';
+    const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels) : f === 'rep' ? '↻ a repeat'
+      : f === 'a2' ? (a2c ? '↻ ' + (S.wfLabels === 'aids' ? a2c[0].aid : a2c[0].name || 'address ' + a2c[0].aid) + a2more : 'ALERT2 frame')
+      : f === 'bad' ? 'did not decode' : 'decoding…';
+    const ty = shown ? kindShort(lead && lead.kind) : null;
     const tip = hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz' + (off != null ? ' · carrier ' + offText(off) + ' off the channel' : b.read && b.read.cfoSplit ? ' · two carriers in one burst' : '')
       + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '');
-    out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
-      + '<span class="bl-v' + (vals.length ? '' : ' none') + '">' + esc(vals.length ? vals[0].value : '—') + '</span>'
+    out.push('<div class="bl' + (isA2 ? ' a2' : '') + '" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
+      + '<span class="bl-t' + (ty ? ' ' + ty.c : ' none') + '"' + (ty ? ' title="' + esc(ty.t) + '"' : '') + '>' + esc(ty ? ty.s : '') + '</span>'
+      + '<span class="bl-v' + (shown ? '' : ' none') + '">' + esc(shown ? listValue(shown.value) : '—') + '</span>'
       + '<span class="bl-c">' + chanShort(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span></div>');
   }
   if (under && out.length) list.style.height = (lastY + 24) + 'px';
@@ -2565,3 +2576,18 @@ function chanShort(mhz) {
   const t = String(mhz), i = t.indexOf('.');
   return i < 0 ? esc(t) : '<span class="bl-cm">' + esc(t.slice(0, i)) + '</span>' + esc(t.slice(i));
 }
+
+// The kind of sensor an address is, as the station register (or the radio's
+// own station table) says: water level, rain, battery, or ? when it doesn't
+// say. Never guessed from the value.
+function kindShort(kind) {
+  const k = String(kind || '').toLowerCase();
+  if (/batt|volt/.test(k)) return { s: 'BT', c: 'bt', t: 'Battery: the station register lists this address as a battery voltage' };
+  if (/rain/.test(k)) return { s: 'RN', c: 'rn', t: 'Rain: the station register lists this address as a rain gauge' };
+  if (/lvl|level|stage|height|river/.test(k)) return { s: 'WL', c: 'wl', t: 'Water level: the station register lists this address as a water level' };
+  return { s: '?', c: 'unk', t: 'Unknown: the station register does not say what this address measures' };
+}
+
+// A value as the list shows it: a rain gauge's count without its "tips" (the
+// Type column says rain), so the number has room. Point at the row for the rest.
+function listValue(v) { return String(v).replace(/ tips$/, ''); }
