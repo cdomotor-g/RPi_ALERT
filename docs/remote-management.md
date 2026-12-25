@@ -68,7 +68,7 @@ done — and each written in the Pi's log and on its web page:
 | `terminal.open` | 0.26: a terminal ([terminal.md](terminal.md)) — only when the Pi's owner turned `remote.terminal` on at the Pi. The Pi calls out to floodwarning.net to carry it, with a key made for that one session, and what opens is a **login prompt**: getting further needs an account on the Pi and its own password. Every session is written down on the Pi |
 | `recordings`, `recording.get` | the bursts kept as IQ ([configuration.md](configuration.md#recordings)): the newest 100, and one file a piece at a time — `{ file, offset }` answers `{ size, offset, length, b64 }`, at most 43,000 bytes, so each piece fits one check-in's answer. Read-only, and only those files. (MegaNet's administrator request function, `base_station_verb_check()`, does not offer these two yet: they are asked for through the request queue directly) |
 
-Nothing else: no shell but a terminal the owner allowed (and its login), no files but its own recordings, no SSH keys, and nothing secret in either direction. A request
+Nothing else: no shell but a terminal the owner allowed (and its login), no files but its own recordings, no SSH keys through a request (the team key list is a separate path: see *Security, in one place*), and nothing secret in either direction. A request
 for anything else is answered *"this base station cannot …"*. Not a power-off: a Pi on a hill that
 was told to shut down needs someone to drive there.
 
@@ -108,7 +108,15 @@ a refused token every fifteen minutes. Readings never wait on any of it.
   Pi. A request can only come from a MegaNet administrator (the database refuses anybody else).
 - Someone who got into MegaNet could do what its administrators can: the requests above, on base
   stations set to `manage`. They could not get the token, redirect the readings, set the web page's
-  password, add an SSH key, turn management back on, or run a command. A terminal, where the owner
+  password, turn management back on, or run a command through a request. A terminal, where the owner
   allowed one, stops at the Pi's login prompt. `report` or `off` on the Pi takes even that away.
-- SSH keys are a separate list a Pi has to choose to take ([access.md](access.md)), fetched by root,
-  never pushed.
+- **Team SSH keys are the exception, and an administrator can add one.** A MegaNet administrator
+  keeps a list of public keys on the Base Stations tab. A Pi whose owner turned on `meganetKeys`
+  (off unless chosen) fetches that list as root, never pushed to it, and writes it into the `alert`
+  login's keys. `alert` has passwordless sudo, so a listed key is a root-capable login from the
+  private networks ([access.md](access.md)), or from anywhere if `ssh_from = any`. A Pi that has not
+  opted in takes nothing. The Pi checks the list's hash at each check-in and fetches it again hourly,
+  and `access.sync` makes it fetch at once.
+- **`meganetKeys` is the only off-switch for that list.** `remote.mode` of `report` or `off` stops
+  requests and terminals, but not the key fetch: a changed list is still taken while `meganetKeys`
+  is on. To stop a Pi taking MegaNet's keys, turn `meganetKeys` off at the Pi.
