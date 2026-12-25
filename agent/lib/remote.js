@@ -284,7 +284,7 @@ function tempC() {
 function remoteConfig(c) {
   const out = JSON.parse(JSON.stringify(c));
   out.meganet = { enabled: c.meganet.enabled, receptions: c.meganet.receptions, tokenSet: !!c.meganet.token, autoRequest: c.meganet.autoRequest };
-  out.web = { port: c.web.port, passwordSet: !!c.web.passwordHash };
+  out.web = { port: c.web.port, passwordSet: !!c.web.passwordHash, requireLogin: c.web.requireLogin };
   if (c.hotspot) out.hotspot = { mode: c.hotspot.mode, ssid: c.hotspot.ssid, passwordSet: !!c.hotspot.password };
   return out;
 }

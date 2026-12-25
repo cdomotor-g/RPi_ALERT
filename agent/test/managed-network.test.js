@@ -1075,7 +1075,7 @@ test('the rpi-alert command on the base station: reads and sets with all four on
   try {
     const st = await cli(s.port, ['status', '--json']);
     assert.equal(st.code, 0, st.stderr);
-    assert.deepEqual(JSON.parse(st.stdout).auth, { authed: true, local: true, passwordSet: true, all: true });
+    assert.deepEqual(JSON.parse(st.stdout).auth, { authed: true, local: true, lan: true, passwordSet: true, all: true });
     const get = await cli(s.port, ['config', 'get', 'web.requireLogin']);
     assert.deepEqual([get.code, get.stdout.trim()], [0, 'all'], get.stderr);
     // Names as they are typed: one, several, none.

@@ -8,6 +8,10 @@
 //   * anyone on the network until a web password is set (first-time setup),
 //     with the page saying so plainly;
 //   * after that, only someone who has logged in with it.
+// Who may look: anyone who can reach the page sees the dashboard (where the
+// receiver is, hidden until logged in); a browser on the local network also
+// the Bursts and Log tabs (0.34). Nothing is read without the login where
+// web.requireLogin is "all".
 // The ingest token is never sent back out, whoever asks: only a masked form.
 // Mutations must be JSON, which a cross-site form cannot send, and sessions
 // are SameSite=Strict cookies.
@@ -115,6 +119,18 @@ function isLocal(req, web) {
   if ((req.socket && req.socket.rpaProxy) || forwarded(req)) return false;
   if (req.httpVersion === '1.0') return false;
   return asksThisMachine(req);
+}
+
+// On the local network (0.34): a browser on the same network as the Pi —
+// the other end of the connection is a private address (home or office
+// network, the Pi's own hotspot, link-local) and nothing says it is asking
+// for someone else. Behind a proxy (web.behindProxy) the other end is the
+// proxy, so nobody counts: the proxy publishes the page further than the
+// network, and its own word for whom it asks for is not taken for this.
+function onLan(req, web) {
+  if (web && web.behindProxy) return false;
+  if (forwarded(req)) return false;
+  return isPrivateAddress(plainAddress(req.socket && req.socket.remoteAddress));
 }
 
 // A caller's address without the IPv6 wrapping of an IPv4 one.
@@ -437,6 +453,20 @@ class WebServer {
 
   // ── plumbing ────────────────────────────────────────────────────────────
 
+  // One kept burst, to download.
+  recording(name, res) {
+    const f = this.agent.recorder.file(name);
+    if (!f) return this.json(res, 404, { error: 'no such recording' });
+    fs.stat(f.path, (err, st) => {
+      if (err) return this.json(res, 404, { error: 'no such recording' });
+      res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': st.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': 'attachment; filename="' + name + '"' });
+      fs.createReadStream(f.path).pipe(res);
+    });
+  }
+
+  onLan(req) { return onLan(req, this.agent.config.get().web); }
+
   json(res, code, body, headers) {
     const s = JSON.stringify(body);
     res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, headers || {}));
@@ -558,7 +588,7 @@ class WebServer {
 
     if (p === '/api/status' && req.method === 'GET') {
       const s = await a.status();
-      s.auth = { authed, local, passwordSet: !!web.passwordHash };
+      s.auth = { authed, local, lan: local || this.onLan(req), passwordSet: !!web.passwordHash };
       if (all) s.auth.all = true;   // for the page: when its live stream is refused, the login has ended
       // The auto-generated password is shown only to a local caller — the kiosk
       // screen or the CLI over the loopback — never over the network (H-4).
@@ -581,6 +611,17 @@ class WebServer {
     }
     if (p === '/api/events') return this.sse(req, res, authed);
     if (p === '/api/stations/search') return this.json(res, 200, { stations: a.stations.search(url.searchParams.get('q'), 12), register: a.stations.status() });
+    // Looking from the local network (0.34): the burst recordings and the log
+    // are a look, not a change, so a browser on the same network as the Pi
+    // sees them without the password, as it sees the rest of the dashboard.
+    // Deleting a recording, the settings and everything else below still
+    // need the login. (Not where everything needs one: "all" stopped above.)
+    if (req.method === 'GET' && (authed || this.onLan(req))) {
+      if (p === '/api/log') return this.json(res, 200, { lines: logm.recent(Number(url.searchParams.get('n')) || 200) });
+      // Bursts kept as IQ (lib/recorder.js): the list, and one file to download.
+      if (p === '/api/recordings') return this.json(res, 200, { recordings: a.recorder.status(), files: a.recorder.list(500) });
+      if (p.startsWith('/api/recordings/')) return this.recording(p.slice('/api/recordings/'.length), res);
+    }
 
     // Everything below needs to be allowed in.
     if (needAuth()) return;
@@ -593,23 +634,9 @@ class WebServer {
       return this.json(res, 200, { frequencies: a.stations.frequencies(a.location()), register: a.stations.status(), standard: ALERT_CHANNELS_HZ, nearKm: NEAR_KM });
     }
     if (p === '/api/config' && (req.method === 'PUT' || req.method === 'POST')) return this.saveConfig(req, res, body);
-    if (p === '/api/log') return this.json(res, 200, { lines: logm.recent(Number(url.searchParams.get('n')) || 200) });
-    // Bursts kept as IQ (lib/recorder.js): the list, one file to download, and deleting them.
-    if (p === '/api/recordings' && req.method === 'GET') return this.json(res, 200, { recordings: a.recorder.status(), files: a.recorder.list(500) });
     if (p === '/api/recordings/delete' && req.method === 'POST') {
       const n = body.all === true ? a.recorder.clear() : a.recorder.remove(Array.isArray(body.names) ? body.names.slice(0, 1000) : []);
       return this.json(res, 200, { ok: true, removed: n });
-    }
-    if (p.startsWith('/api/recordings/') && req.method === 'GET') {
-      const name = p.slice('/api/recordings/'.length);
-      const f = a.recorder.file(name);
-      if (!f) return this.json(res, 404, { error: 'no such recording' });
-      return fs.stat(f.path, (err, st) => {
-        if (err) return this.json(res, 404, { error: 'no such recording' });
-        res.writeHead(200, { 'Content-Type': f.type, 'Content-Length': st.size, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-          'Content-Disposition': 'attachment; filename="' + name + '"' });
-        fs.createReadStream(f.path).pipe(res);
-      });
     }
     if (p === '/api/password' && req.method === 'POST') return this.setPassword(req, res, body);
     if (p === '/api/token/test' && req.method === 'POST') {
@@ -1095,4 +1122,4 @@ function parseWifi(text) {
   return [...seen.values()].sort((a, b) => b.signal - a.signal);
 }
 
-module.exports = { WebServer, isLocal, hostAllowed, forwarded, callerAddress, parseWifi, parseReleases, releaseOffered };
+module.exports = { WebServer, isLocal, onLan, hostAllowed, forwarded, callerAddress, parseWifi, parseReleases, releaseOffered };

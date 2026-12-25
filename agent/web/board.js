@@ -286,7 +286,8 @@ async function checkNewest() {
 S.upd = null;
 let updAt = 0;
 async function loadUpd() {
-  if (Date.now() - updAt < 60000) return;
+  // Updates are behind the login: a viewer who has not logged in is not asked for it every minute.
+  if (!S.status || !(S.status.auth && S.status.auth.authed) || Date.now() - updAt < 60000) return;
   updAt = Date.now();
   try { S.upd = await api('/api/system/update'); } catch (_) {}
   renderGlance();

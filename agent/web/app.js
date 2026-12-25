@@ -2180,9 +2180,11 @@ async function refresh() {
   try {
     S.status = await api('/api/status');
     S.loginAll = !!(S.status.auth && S.status.auth.all);
-    // The kiosk is left open for months: a new version, installed from
-    // Flood-Net or overnight, is its page too once the agent is back.
-    if (KIOSK && S.version && S.status.version && S.status.version !== S.version) { location.reload(); return; }
+    S.okAt = Date.now();
+    // A new version, installed from Flood-Net or overnight, is every open
+    // page's too once the agent is back (0.34; the Pi's own screen alone
+    // before): a computer left on the dashboard for months keeps up.
+    if (S.version && S.status.version && S.status.version !== S.version && newVersion(S.status.version)) return;
     S.version = S.version || S.status.version;
     collectSpectra();
     renderHeader(); renderStats(); renderFlood(); renderFoldSums(); renderRemote();
@@ -2229,6 +2231,46 @@ function connectEvents() {
     if (es.readyState === 2 && S.loginAll) refresh();
   };
 }
+
+// ── a new version, and the agent restarting ─────────────────────────────────
+// The page reloads itself when the agent comes back as a new version, unless
+// somebody is in the middle of something: a box open, a field being typed in,
+// a settings form changed and not saved, a terminal open. Then it says so,
+// and reloads the moment they are done (or when they press Reload now).
+
+function reloadBusy() {
+  if (document.querySelector('dialog[open]')) return true;
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('form') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  if (S.edited && document.contains(S.edited)) return true;
+  if (typeof TERM !== 'undefined' && TERM && TERM.es) return true;
+  return false;
+}
+let reloadWait = null;
+// → true when the page is reloading now.
+function newVersion(v) {
+  if (!reloadBusy()) { location.reload(); return true; }
+  $('#reload-v').textContent = v;
+  $('#reload-note').hidden = false;
+  if (!reloadWait) reloadWait = setInterval(() => { if (!reloadBusy()) location.reload(); }, 3000);
+  return false;
+}
+$('#reload-now').addEventListener('click', () => location.reload());
+// A settings form changed and not yet saved (the login box is not one).
+document.addEventListener('input', (e) => {
+  const f = e.target.closest && e.target.closest('form');
+  if (f && f.id !== 'login-form') S.edited = f;
+}, true);
+document.addEventListener('submit', (e) => { if (S.edited === e.target) S.edited = null; }, true);
+// While the agent restarts (an update, a restart from Flood-Net) the live
+// stream drops and the status cannot be read. The browser tries the stream
+// again by itself, but gives up on one that was refused; this looks every
+// 15 seconds, so the page always finds the agent again — and with it, the
+// new version.
+setInterval(() => {
+  if (!S.okAt || Date.now() - S.okAt > 20000) refresh();
+  if (S.sse && S.sse.readyState === 2 && !(S.loginAll && !(S.status && S.status.auth && S.status.auth.authed))) connectEvents();
+}, 15000);
 
 // ── software updates ────────────────────────────────────────────────────────
 

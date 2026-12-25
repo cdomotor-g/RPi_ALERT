@@ -399,7 +399,10 @@ answers on port 80 itself, move the agent off it: `rpi-alert config set web.port
 
 **A login for everything (`web.requireLogin`).** `settings`, as before: looking needs no password —
 the status (without where the base station is, or its addresses), the readings, the graphs, the
-live stream and the station search answer anyone — and the settings need one. `all`: none of them
+live stream and the station search answer anyone — and the settings need one. A browser on the
+same local network as the Pi (a private address, reaching the Pi straight, not through a proxy)
+also reads the Bursts tab's recordings and the Log without logging in; changing anything still
+needs the password, checked on the Pi. `all`: none of them
 answers without a login (`401`, `log in first`), nor does any other route; only the page itself,
 which is the same in every copy of RPi ALERT and holds no data, and the login are served, and the
 page asks for the password before it shows anything. The `rpi-alert` command and the Pi's own
