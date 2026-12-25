@@ -193,6 +193,12 @@ class Heard {
     if (rec) rec.copies++;
   }
 
+  // The owner, and the file of their logo, for a station in the register.
+  ownerOf(id) {
+    const st = id != null && this.agent.stations && this.agent.stations.byId ? this.agent.stations.byId(id) : null;
+    return st && st.owner ? (st.logo ? { owner: st.owner, logo: st.logo } : { owner: st.owner }) : {};
+  }
+
   // Whether a station has gone quiet: silent for three of its usual gaps, and two hours at least.
   static quiet(rec, now) {
     const span = rec.last - rec.first, gap = rec.count > 1 ? span / (rec.count - 1) : null;
@@ -222,7 +228,7 @@ class Heard {
       out.push({ key: rec.key, id: rec.id, name: rec.name, aids: rec.aids.slice(0, 6), kind: rec.lastKind || rec.kinds[0] || null, km: rec.km,
         protocol: rec.protocol || null, first: rec.first, last: rec.last, day, week, lastEng: rec.lastEng, lastSnr: rec.lastSnr, spark,
         quiet: q.quiet, gapMs: q.gapMs != null ? Math.round(q.gapMs) : null, paths: paths.slice(0, 4), copies: rec.copies, shared: rec.shared,
-        receivers: Object.keys(rec.receivers) });
+        receivers: Object.keys(rec.receivers), ...this.ownerOf(rec.id) });
     }
     out.sort((a, b) => b.last - a.last);
     return { now, stations: out, expected: this.expected(now), near: !!this.near() };

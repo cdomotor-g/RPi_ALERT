@@ -34,6 +34,7 @@ const { hashPassword, checkPassword, ALERT_CHANNELS_HZ } = require('../config');
 const { NEAR_KM } = require('../stations');
 const webpw = require('../web-password');
 const system = require('../system');
+const owners = require('../owners');
 const { isPrivateAddress } = require('../terminal');
 
 const STATIC = path.join(__dirname, '..', '..', 'web');
@@ -543,6 +544,7 @@ class WebServer {
       res.writeHead(403, { 'Content-Type': 'text/plain' });
       return res.end('unrecognised Host header');
     }
+    if (p.startsWith('/owners/')) return this.ownerLogo(p, res);
     if (!p.startsWith('/api/')) return this.static(p, res);
     const authed = this.authed(req);
     const mutate = req.method !== 'GET' && req.method !== 'HEAD';
@@ -1048,6 +1050,19 @@ class WebServer {
     req.on('close', () => this.clients.delete(res));
     // Whatever goes wrong on one stream ends that stream, and nothing else.
     res.on('error', () => this.clients.delete(res));
+  }
+
+  // A station owner's logo, Flood-Net's own copy kept on the Pi (vendor/meganet/owners),
+  // so the dashboard shows it with no internet. Only a plain name: nothing else on disk.
+  ownerLogo(p, res) {
+    const m = /^\/owners\/([a-z0-9-]{1,60})\.webp$/.exec(p);
+    if (!m) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
+    fs.readFile(path.join(owners.LOGO_DIR, m[1] + '.webp'), (err, data) => {
+      if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found'); }
+      res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'max-age=86400',
+        'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
+      res.end(data);
+    });
   }
 
   static(p, res) {

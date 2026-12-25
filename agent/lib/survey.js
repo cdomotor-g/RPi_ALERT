@@ -244,7 +244,7 @@ class Survey extends EventEmitter {
       const cands = this.agent.stations.lookup(Number(id), loc.lat != null ? loc : null);
       const st = cands[0] || null;
       return {
-        alert_id: Number(id), station: st ? { id: st.id, name: st.name, km: st.km ?? null, kind: st.kind || '' } : null, shared: cands.length > 1 ? cands.length : 0,
+        alert_id: Number(id), station: st ? Object.assign({ id: st.id, name: st.name, km: st.km ?? null, kind: st.kind || '' }, st.owner ? { owner: st.owner } : {}, st.logo ? { logo: st.logo } : {}) : null, shared: cands.length > 1 ? cands.length : 0,
         ok: t.ok, bad: t.bad, first: t.first, last: t.last, unit: t.u,
         level: { p10: quantile(t.lv, 0.1), p50: quantile(t.lv, 0.5), p90: quantile(t.lv, 0.9) }, snr: quantile(t.sn, 0.5),
         points: Object.keys(t.pts),

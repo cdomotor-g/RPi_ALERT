@@ -612,7 +612,7 @@ nobody else can write — not a link, not another user's, not writable by its gr
 | `meganet.endpoints` | floodwarning.net `/api/db` proxy, then the Supabase project | Tried in order; the one that works is remembered |
 | `meganet.receptions` | true | Also post every frame heard to `report_receptions` (Reception Map). A site survey's go whatever this says |
 | `meganet.queueMb` | 1024 | How much of the SD card what waits for MegaNet may take (16–65536 MB). It is on the card, not in memory; past this, or with under 256 MB of the card free, the oldest is dropped and counted |
-| `meganet.stationsUrls` | floodwarning.net, then GitHub Pages `stations.json` | The register used to name stations (daily, cached) |
+| `meganet.stationsUrls` | floodwarning.net, then GitHub Pages `stations.json` | The register used to name stations (daily, cached). The SLS file beside each address (`data/sls-locations.json` in place of `stations.json`) is fetched with it for each station's owner, whose logo the dashboard shows from the Pi's own copy |
 | `location.source` | none | none · manual · station · gps (GPS only) |
 | `location.lat/lon/accuracy_m/station/stationName` | — | The fixed location |
 | `location.useGps` | true | A GPS fix, when there is one, is used instead |

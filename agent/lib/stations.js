@@ -20,6 +20,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const owners = require('./owners');
 
 const REFRESH_MS = 24 * 60 * 60 * 1000;
 const NEAR_KM = 150;         // "near" a receiver, for the frequencies it is offered: a long VHF path
@@ -40,11 +41,19 @@ function km(aLat, aLon, bLat, bLon) {
 }
 
 // The index's shape: an older one is fetched again at once.
-const INDEX_V = 2;
+const INDEX_V = 3;
 
-// stations.json → { v, byAid: { aid: [[stationIndex, kind], …] }, stations: [{ id, name, number, lat, lon }],
+// Where Flood-Net keeps the SLS extract beside a stations.json URL.
+function slsUrlFor(url) {
+  return /stations\.json(\?.*)?$/.test(url) ? url.replace(/stations\.json(\?.*)?$/, 'data/sls-locations.json') : null;
+}
+
+// stations.json → { v, byAid: { aid: [[stationIndex, kind], …] }, stations: [{ id, name, number, lat, lon, owner?, logo? }],
 //   freqs: [[hz, [tx stationIndex…], [rx stationIndex…], [label…]]] }
-function buildIndex(doc) {
+// `sls` is { bureauKey: owner } from the SLS (owners.slsOwners): who owns a
+// station, as Flood-Net's station card says it, and the file of that owner's
+// logo when Flood-Net has one.
+function buildIndex(doc, sls) {
   const list = Array.isArray(doc && doc.stations) ? doc.stations : [];
   const stations = [];
   const byAid = {};
@@ -67,7 +76,10 @@ function buildIndex(doc) {
       if (Number.isInteger(ids[key]) && !kinds.has(ids[key])) kinds.set(ids[key], k);
     }
     const idx = stations.length;
-    stations.push({ id: st.id, name: st.name || st.id, number: st.station_number || '', lat: st.lat ?? null, lon: st.lon ?? null });
+    const row = { id: st.id, name: st.name || st.id, number: st.station_number || '', lat: st.lat ?? null, lon: st.lon ?? null };
+    const own = owners.ownerOf(st, sls || null);
+    if (own) { row.owner = own.owner; if (own.logo) row.logo = own.logo; }
+    stations.push(row);
     for (const [aid, k] of kinds) (byAid[aid] = byAid[aid] || []).push([idx, k]);
     const pairs = (st.repeater ? [st.repeater] : []).concat(Array.isArray(st.frequencies) ? st.frequencies : []);
     for (const p of pairs) {
@@ -85,6 +97,7 @@ function buildIndex(doc) {
 class Stations {
   constructor(opts) {
     this.file = path.join(opts.dataDir, 'stations-index.json');
+    this.slsFile = path.join(opts.dataDir, 'sls-owners.json');
     this.log = opts.log;
     this.getUrls = opts.getUrls;
     this.index = null;
@@ -116,7 +129,8 @@ class Stations {
       try {
         const res = await fetch(url, { signal: AbortSignal.timeout(60000), headers: { Accept: 'application/json' } });
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        const idx = buildIndex(await res.json());
+        const doc = await res.json();
+        const idx = buildIndex(doc, await this.slsOwners(url));
         if (!idx.count) throw new Error('no stations in it');
         this.index = idx; this.fetchedAt = Date.now(); this.error = '';
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -131,6 +145,28 @@ class Stations {
     if (this.error && Date.now() - this.fetchedAt > REFRESH_MS) this.log.warn('could not refresh the station register (' + this.error + ')');
     this.timer = setTimeout(() => this.refresh(), this.error && !this.index ? 10 * 60 * 1000 : REFRESH_MS);
     this.timer.unref?.();
+  }
+
+  // Who owns which station, from the SLS beside the register: fetched with it,
+  // kept on disk so a failed fetch keeps the last good answer, {} with neither.
+  async slsOwners(url) {
+    const u = slsUrlFor(url);
+    if (u) {
+      try {
+        const res = await fetch(u, { signal: AbortSignal.timeout(60000), headers: { Accept: 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const map = owners.slsOwners(await res.json());
+        if (Object.keys(map).length) {
+          fs.mkdirSync(path.dirname(this.slsFile), { recursive: true });
+          fs.writeFileSync(this.slsFile + '.tmp', JSON.stringify({ fetchedAt: new Date().toISOString(), url: u, owners: map }));
+          fs.renameSync(this.slsFile + '.tmp', this.slsFile);
+          return map;
+        }
+      } catch (e) {
+        this.log.warn('could not fetch who owns the stations (' + u + ': ' + e.message + '); using the last copy');
+      }
+    }
+    try { return JSON.parse(fs.readFileSync(this.slsFile, 'utf8')).owners || {}; } catch (_) { return {}; }
   }
 
   // Every station carrying this address, nearest first when `near` is given.
@@ -180,4 +216,4 @@ class Stations {
   status() { return { count: this.index ? this.index.count : 0, builtAt: this.index ? this.index.builtAt : null, error: this.error || null }; }
 }
 
-module.exports = { Stations, buildIndex, kindOf, km, NEAR_KM };
+module.exports = { Stations, buildIndex, kindOf, km, NEAR_KM, slsUrlFor };

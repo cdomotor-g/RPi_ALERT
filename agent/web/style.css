@@ -433,6 +433,15 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .bl i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
 .bl i.ok, .bl i.a2, .wfkey i.ok { background: var(--ok); } .bl i.rep, .wfkey i.rep { background: color-mix(in srgb, var(--ok) 45%, var(--panel2)); } .bl i.bad, .wfkey i.bad { background: var(--bad); }
 .bl .bl-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A station owner's logo before its name: Flood-Net's own files, on a pale tile
+   so a dark logo reads on the dark page. In the close-up list every row keeps
+   the slot, logo or not, so the names line up. */
+.olg { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 16px; margin-right: 4px;
+  vertical-align: -3px; border-radius: 3px; background: #f4f6f8; overflow: hidden; flex: none; }
+.olg img { max-width: 20px; max-height: 14px; width: auto; height: auto; object-fit: contain; display: block; }
+.olg.none { background: none; }
+.bl .bl-n .olg { vertical-align: -4px; }
+.kiosk .olg { width: 24px; height: 17px; } .kiosk .olg img { max-width: 22px; max-height: 15px; }
 .bl-c, .bl-d, .bl-a { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .bl-v { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bl-v.none { color: var(--dim); font-weight: 400; }

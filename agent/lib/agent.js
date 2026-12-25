@@ -199,7 +199,7 @@ class Agent extends EventEmitter {
       t: trusted ? (ts || now) : Date.now(), ts, timed: ts != null, receiver: session.name(), receiverKind: session.kind,
       receiverKey: session.key, pointId: point ? point.pointId : null, protocol: r.protocol, fmt: r.fmt || null,
       alert_id: r.alert_id, value_raw: r.value_raw, kind, eng: engValue(kind, r.value_raw, r),
-      station: st ? { id: st.id, name: st.name, km: st.km ?? null } : (r.name ? { id: null, name: r.name } : null),
+      station: st ? Object.assign({ id: st.id, name: st.name, km: st.km ?? null }, st.logo ? { owner: st.owner, logo: st.logo } : st.owner ? { owner: st.owner } : {}) : (r.name ? { id: null, name: r.name } : null),
       shared: cands.length > 1 ? cands.length : 0,
       rssi_dbm: r.rssi_dbm ?? null, level_dbfs: r.level_dbfs ?? null, votes: r.votes ?? null,
       nf_dbm: r.nf_dbm ?? null, nf_dbfs: r.nf_dbfs ?? null, snr_db: snrOf(r), freq_mhz: num(r.freq_mhz),
@@ -214,7 +214,8 @@ class Agent extends EventEmitter {
       item.burstT = b.t;
       if (!b.heard) b.heard = [];
       item.burstFirst = b.heard.length === 0;
-      if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared, value: item.eng });
+      if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared, value: item.eng,
+        logo: item.station && item.station.logo || null, owner: item.station && item.station.owner || null });
     }
     // How it reached this Pi, so the close-up can name each channel's repeater.
     if (this.heard && this.heard.pathFor) {

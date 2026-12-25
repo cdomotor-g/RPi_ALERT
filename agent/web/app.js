@@ -390,8 +390,19 @@ function signalCell(r) {
     + (sat ? ' <span style="color: var(--warn)" title="The burst reached the ADC full scale: the stick is saturated, so the true signal is stronger than shown. Lower the SDR gain.">⚠ saturated</span>' : '');
 }
 
+// A station owner's logo, before the station's name: Flood-Net's own logo
+// files, kept on the Pi (/owners/<file>.webp), so it shows with no internet.
+// `slot` keeps the space when there is none, so a column of names lines up.
+// → '' when there is nothing to show and no slot is wanted.
+function ownerLogo(st, slot) {
+  const logo = st && st.logo && /^[a-z0-9-]+$/.test(st.logo) ? st.logo : null;
+  const who = st && st.owner ? st.owner : '';
+  if (!logo) return slot ? '<span class="olg none"' + (who ? ' title="' + esc('Owner: ' + who + ' (Flood-Net has no logo for them)') + '"' : '') + '></span>' : '';
+  return '<span class="olg" title="' + esc('Owner: ' + who) + '"><img src="/owners/' + logo + '.webp" alt="' + esc(who) + '" loading="lazy" decoding="async"></span>';
+}
+
 function readingRow(r, fresh) {
-  const st = r.station ? esc(r.station.name) + (r.station.km != null ? ' <span class="dim small">' + r.station.km + ' km</span>' : '') + (r.shared ? ' <span class="dim small" title="This address is carried by ' + r.shared + ' stations; the nearest is shown">(' + r.shared + ')</span>' : '') : '<span class="dim">—</span>';
+  const st = r.station ? ownerLogo(r.station) + esc(r.station.name) + (r.station.km != null ? ' <span class="dim small">' + r.station.km + ' km</span>' : '') + (r.shared ? ' <span class="dim small" title="This address is carried by ' + r.shared + ' stations; the nearest is shown">(' + r.shared + ')</span>' : '') : '<span class="dim">—</span>';
   const sig = signalCell(r);
   return '<tr' + (fresh ? ' class="fresh"' : '') + '><td>' + hhmmss(r.t) + (r.timed ? '' : ' <span class="dim small" title="Held until the Pi\'s clock is set by NTP or GPS">⏳</span>') + '</td><td>'
     + protoTag(r.protocol) + ' <span class="dim small">' + esc(r.fmt || '') + '</span></td><td class="num">' + esc(r.alert_id) + '</td><td class="wrap">' + st
@@ -576,7 +587,7 @@ function burstRow(b) {
   // ALERT2 frames with nothing new; or nothing.
   const o = b.read;
   const dec = rd.length
-    ? rd.slice(0, 3).map(r => protoTag(r.protocol) + ' ' + esc(r.alert_id) + ' = <b>' + esc(r.eng) + '</b>' + (r.station ? ' <span class="dim">' + esc(r.station.name) + '</span>' : '')).join('<br>')
+    ? rd.slice(0, 3).map(r => protoTag(r.protocol) + ' ' + esc(r.alert_id) + ' = <b>' + esc(r.eng) + '</b>' + (r.station ? ' ' + ownerLogo(r.station) + '<span class="dim">' + esc(r.station.name) + '</span>' : '')).join('<br>')
       + (rd.length > 3 ? ' <span class="dim">and ' + (rd.length - 3) + ' more</span>' : '')
     : o && o.copies ? '<span class="dim" title="Another transmission of a reading heard in the last few seconds — a station\'s repeat, or a repeater\'s copy. Sent to Flood-Net as a reception, not as a reading again.">a repeat of a reading already heard</span>'
     : o && o.decoded ? '<span class="dim" title="Decoded, and every reading in it was one already heard">decoded — nothing new</span>'
@@ -944,7 +955,7 @@ function renderTopHeard() {
   const top = [...by.values()].sort((a, b) => b.n - a.n || b.r.t - a.r.t).slice(0, KIOSK ? 8 : 10);
   setHtml(box, top.length ? top.map(o => {
     const r = o.r;
-    return '<tr><td class="wrap">' + (r.station ? esc(r.station.name) : '<span class="dim">—</span>') + '</td><td class="num">' + protoTag(r.protocol) + ' ' + esc(r.alert_id)
+    return '<tr><td class="wrap">' + (r.station ? ownerLogo(r.station) + esc(r.station.name) : '<span class="dim">—</span>') + '</td><td class="num">' + protoTag(r.protocol) + ' ' + esc(r.alert_id)
       + '</td><td class="num"><b>' + o.n + '</b></td><td><b>' + esc(r.eng) + '</b></td><td class="dim small">' + (o.best != null ? esc('SNR ' + Math.round(o.best) + ' dB') : r.rssi_dbm != null ? esc(r.rssi_dbm + ' dBm') : '—')
       + '</td><td class="dim small">' + esc(ago(Date.now() - r.t)) + '</td></tr>';
   }).join('') : '<tr><td colspan="6" class="dim">Nothing heard yet.</td></tr>');
@@ -1558,7 +1569,7 @@ function drawZoom(sticks, R, z) {
     const vals = burstValues(b), off = burstOffHz(b);
     const tip = hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz' + (off != null ? ' · carrier ' + offText(off) + ' off the channel' : b.read && b.read.cfoSplit ? ' · two carriers in one burst' : '')
       + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '');
-    out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + esc(name || '') + '</span>'
+    out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
       + '<span class="bl-v' + (vals.length ? '' : ' none') + '">' + esc(vals.length ? vals[0].value : '—') + '</span>'
       + '<span class="bl-c">' + esc(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span></div>');
   }
@@ -2140,7 +2151,7 @@ function renderSurvey() {
   $('#sv-count').textContent = rows.length ? rows.length + ' addresses' : '';
   const freqOf = (pid) => { const p = v.points && v.points[pid]; return p && p.freq_mhz ? p.freq_mhz + ' MHz' : pid.replace(/^rpi-[0-9a-f]+-/, ''); };
   const lvl = (x, u) => x == null ? '—' : x + ' ' + (u || '');
-  setHtml($('#sv-rows'), rows.length ? rows.map(r => '<tr><td class="st">' + (r.station ? esc(r.station.name) + (r.station.km != null ? ' <span class="dim small">' + r.station.km.toFixed(r.station.km < 10 ? 1 : 0) + ' km</span>' : '')
+  setHtml($('#sv-rows'), rows.length ? rows.map(r => '<tr><td class="st">' + (r.station ? ownerLogo(r.station) + esc(r.station.name) + (r.station.km != null ? ' <span class="dim small">' + r.station.km.toFixed(r.station.km < 10 ? 1 : 0) + ' km</span>' : '')
       + (r.shared ? ' <span class="dim small">(+' + (r.shared - 1) + ' share it)</span>' : '') : '<span class="dim">not in the register</span>') + '</td>'
     + '<td class="num">' + r.alert_id + '</td><td class="num">' + r.ok + '</td><td class="num">' + (r.bad || '') + '</td>'
     + '<td>' + esc(r.last ? ago(v.now - r.last) : '—') + '</td><td class="num">' + esc(lvl(r.level.p50, r.unit)) + '</td>'

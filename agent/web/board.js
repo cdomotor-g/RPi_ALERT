@@ -22,10 +22,18 @@ function burstWho(b) {
   const out = new Map();
   for (const r of S.readings) {
     if (r.burstT !== b.t || (b.key && r.receiverKey && r.receiverKey !== b.key)) continue;
-    out.set(String(r.alert_id), { aid: String(r.alert_id), name: r.station ? r.station.name : null, shared: r.shared || 0, value: r.eng != null ? r.eng : r.value_raw });
+    out.set(String(r.alert_id), { aid: String(r.alert_id), name: r.station ? r.station.name : null, shared: r.shared || 0, value: r.eng != null ? r.eng : r.value_raw,
+      logo: r.station && r.station.logo || null, owner: r.station && r.station.owner || null });
   }
   for (const h of b.heard || []) if (!out.has(h.aid)) out.set(h.aid, h);
   return [...out.values()];
+}
+
+// The owner's logo for the station a burst names first (its label's own
+// station), or null: a burst with no known station has none.
+function burstOwner(b) {
+  const w = burstWho(b)[0];
+  return w && w.owner ? { logo: w.logo || null, owner: w.owner } : null;
 }
 
 // A burst's label in the chosen mode; null for nothing to say.
@@ -154,7 +162,7 @@ function boardRowHtml(s) {
   const state = s.quiet ? 'warn' : now - s.last < 2 * HOUR_MS ? 'ok' : '';
   const tip = s.quiet ? 'Quiet: not heard for ' + ago(now - s.last).replace(' ago', '') + (s.gapMs ? ', and it is usually heard every ' + spanText(s.gapMs) : '') : 'Heard ' + ago(now - s.last);
   return '<td><span class="dot ' + (state === 'ok' ? 'running' : state === 'warn' ? 'error' : '') + '" title="' + esc(tip) + '"></span></td>'
-    + '<td class="wrap"><b>' + esc(s.name || 'Unknown station') + '</b>' + (s.shared > 1 ? ' <span class="dim" title="Several stations use this address; the nearest is named">?</span>' : '')
+    + '<td class="wrap">' + ownerLogo(s) + '<b>' + esc(s.name || 'Unknown station') + '</b>' + (s.shared > 1 ? ' <span class="dim" title="Several stations use this address; the nearest is named">?</span>' : '')
     + ' <span class="dim small">' + esc(s.aids.join(', ')) + (s.km != null ? ' · ' + esc(Math.round(s.km)) + ' km' : '') + '</span></td>'
     + '<td class="wrap">' + (s.lastEng != null ? esc(s.lastEng) : '') + ' <span class="dim small">' + esc(ago(now - s.last)) + '</span></td>'
     + '<td class="num">' + esc(s.day) + '</td>'

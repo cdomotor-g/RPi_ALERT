@@ -35,6 +35,7 @@
     "updated": "2026-12-25",
     "summary": "Version 0.24 is for a base station on an organisation's own network, where somebody asks what listens, who is let in and what is on record: the dashboard can be kept to one address or off the network, answer to the name the organisation's DNS gives it, sit behind a reverse proxy that gives it HTTPS, and ask for a login before anything is read — four settings, each as before until it is set and each set only on the base station itself — and every login attempt is a line in the log with the caller's address. The agent no longer names the Pi's Wi-Fi device, reads its settings file from /etc/rpi-alert.conf where there is no boot partition, and trusts the clock in a container: it runs on any Debian or Ubuntu computer, where open-ALERT's firmware layer is the supported way to install it. 0.23 gets a base station back online by itself when it loses touch with Flood-Net. 18 Bateson runs one RTL-SDR stick with five channels; the bench test with a V4 stick, a Quansheng radio and an ERT-A2 has not been done.",
     "now": [
+      "v0.35.0: the owner's logo stands before each station's name on the dashboard (the bursts list, the readings, the station board, the survey): the Pi keeps its own copy of Flood-Net's 98 owner logos and works out each station's owner from Flood-Net's SLS file, fetched beside the register, so it works with no internet; a station with no known owner keeps an empty space so the names stay lined up",
       "v0.34.0: on the local network the dashboard needs no password to look at, every tab included, and stops asking for one every minute; changing a setting still asks; an open dashboard reloads itself when a new release is installed, waiting until a form being filled in is finished",
       "v0.33.0: the dashboard's Radio card has a key at its top right, drawn with the close-up's own marks, in place of the paragraph under it; on a wide screen the Radio card and This Pi are one height, and the close-up waterfall grows into the room, showing more minutes rather than fatter rows",
       "v0.32.1: the close-up's channel names stand in front of the lines dropping from the row above, and a long repeater name wraps onto two lines, so no line cuts through a name",
@@ -439,7 +440,7 @@
       "from": "flood-net",
       "provider": "station-list",
       "into": "flood-net-link",
-      "what": "Flood-Net's public station register, fetched daily and kept on disk: names what each address is, and offers a stick's channels from the frequencies stations near the Pi use. The set-up page reads it too.",
+      "what": "Flood-Net's public station register, fetched daily and kept on disk: names what each address is, and offers a stick's channels from the frequencies stations near the Pi use. The set-up page reads it too. Since 0.35 the SLS file beside it (data/sls-locations.json) is fetched too, for each station's owner, and Flood-Net's owner logos (owner-logos.js, assets/owners/) are copied into agent/vendor/meganet by sync-meganet.sh, pinned on SOURCE's logos: line.",
       "how": "live",
       "url": "https://floodwarning.net/stations.json",
       "on_change": "If the document's shape changes, update agent/lib/stations.js and site/app.js, then cd agent && node --test test/stations.test.js."

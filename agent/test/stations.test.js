@@ -21,7 +21,7 @@ const DOC = { stations: [
 
 test('the frequencies the stations use: who sends and who listens, what for, the nearest first', () => {
   const idx = buildIndex(DOC);
-  assert.equal(idx.v, 2);
+  assert.equal(idx.v, 3);
   assert.deepEqual(idx.freqs.map(f => f[0]), [151500000, 151537500, 151950000, 152250000, 152400000], 'every pair, and nothing that is not a frequency');
   const s = new Stations({ dataDir: os.tmpdir(), log: console, getUrls: () => [] });
   s.index = idx;
