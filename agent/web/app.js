@@ -1571,7 +1571,7 @@ function drawZoom(sticks, R, z) {
       + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '');
     out.push('<div class="bl" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
       + '<span class="bl-v' + (vals.length ? '' : ' none') + '">' + esc(vals.length ? vals[0].value : '—') + '</span>'
-      + '<span class="bl-c">' + esc(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span></div>');
+      + '<span class="bl-c">' + chanShort(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span></div>');
   }
   if (under && out.length) list.style.height = (lastY + 24) + 'px';
   setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet while this page has been open.</div>');
@@ -2558,3 +2558,10 @@ function sayStarted() {
   route();
   setInterval(() => renderCharts(), 15000);
 })().then(sayStarted, (e) => { console.error(e); startError(e); sayStarted(); });
+
+// A channel in the close-up list: its MHz before the point in a span a phone
+// leaves out (".550"), so a phone's narrow list gives the room to the name.
+function chanShort(mhz) {
+  const t = String(mhz), i = t.indexOf('.');
+  return i < 0 ? esc(t) : '<span class="bl-cm">' + esc(t.slice(0, i)) + '</span>' + esc(t.slice(i));
+}
