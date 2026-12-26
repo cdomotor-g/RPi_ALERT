@@ -497,7 +497,8 @@ html.kiosk .reload-note { display: none; }
 .stat:nth-child(7) { border-top-right-radius: var(--r); } .stat:nth-child(8) { border-bottom-left-radius: var(--r); }
 .stat .k { color: var(--dim); font-size: .8em; padding-right: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat .v { font-size: 1.4em; line-height: 1.25; font-weight: 650; font-variant-numeric: tabular-nums; padding-right: 26px; overflow-wrap: anywhere; }
-.stat .v small { display: inline-block; font-size: .56em; line-height: 1.35; font-weight: 500; color: var(--dim); white-space: nowrap; }
+/* Always a line of its own: beside the value it fitted or not as its words changed, and the page below moved. */
+.stat .v small { display: block; font-size: .56em; line-height: 1.35; font-weight: 500; color: var(--dim); white-space: nowrap; }
 .stat.long .v { font-size: 1.05em; }
 .stat .sub { color: var(--dim); font-size: .78em; line-height: 1.35; margin-top: 1px; }
 .stat .sub span { display: inline-block; }
