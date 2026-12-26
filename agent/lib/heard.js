@@ -204,6 +204,7 @@ class Heard {
 
   // A repeater's copy of a reading already heard: counted on its station.
   copy(c) {
+    this.kindsVer = (this.kindsVer || 0) + 1;
     if (!c || c.alert_id == null) return;
     const cands = this.agent.stations ? this.agent.stations.lookup(c.alert_id, this.near()) : [];
     const key = cands[0] ? 'st:' + cands[0].id : 'aid:' + c.alert_id;
@@ -222,6 +223,7 @@ class Heard {
 
   // One reading into this minute's counts by kind (the kinds card's 30 min view).
   tally(t, rec, protocol, mhz, pathLbl, kind) {
+    this.kindsVer = (this.kindsVer || 0) + 1;
     const m0 = minuteOf(t);
     let last = this.recent[this.recent.length - 1];
     if (!last || last[0] !== m0) { last = [m0, new Map()]; this.recent.push(last); }
@@ -255,7 +257,9 @@ class Heard {
     const now = this.now();
     t1 = Number.isFinite(Number(t1)) && Number(t1) > 0 ? Math.min(Number(t1), now) : now;
     t0 = Number.isFinite(Number(t0)) && Number(t0) > 0 ? Math.max(Number(t0), now - DAY) : now - 30 * MINUTE;
-    const cacheKey = Math.round(t0 / 15000) + ':' + Math.round(t1 / 15000);
+    // Kept for 15 s, or until a reading or a copy is counted (0.38: the page
+    // asks again after each reading to light the bars that went up).
+    const cacheKey = Math.round(t0 / 15000) + ':' + Math.round(t1 / 15000) + ':' + (this.kindsVer || 0);
     if (this.kindsCache && this.kindsCache.key === cacheKey && now - this.kindsCache.at < 15000) return this.kindsCache.out;
     const by = new Map(), add = (k, n) => { if (n > 0) by.set(k, (by.get(k) || 0) + n); };
     const minutes = t0 >= now - RECENT_MS;

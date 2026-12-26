@@ -7,7 +7,7 @@
 // (lib/heard.js kinds(), /api/heard/kinds).
 
 (function () {
-  const K = { data: null, key: '', busy: false, at: 0 };
+  const K = { data: null, key: '', busy: false, at: 0, up: null, pokeAt: 0, pokeT: 0 };
   const GREY = '#6b7f92', TYPE = '#4fb3c9', PATH = '#8fb8d6';
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const col = (c) => (c.startsWith('--') ? css(c) : c);
@@ -103,6 +103,16 @@
     const max = Math.max(1, ...G.flatMap(g => g.bars.map(b => b.n))), sc = scale(max);
     let s = '', imgs = '';
     const bar = (b, inner) => '<g class="kb"><title>' + escX(b.tip) + '</title>' + inner + '</g>';
+    // 0.38: the bars that went up since the last count light for a moment,
+    // all of one burst's together, purple when it was ALERT2, with a "+1".
+    // Drawn once: a redraw for a new size does not light them again.
+    const up = K.up, upCol = up ? (up.a2 ? css('--alert2') : css('--text')) : '';
+    K.up = null;
+    const rise = (g, b) => (up ? up.by.get(g.name + '|' + b.label) || 0 : 0);
+    const glow = (x, y, w, h) => '<rect class="kglow" x="' + (x - 3).toFixed(1) + '" y="' + (y - 3).toFixed(1) + '" width="' + (w + 6).toFixed(1) + '" height="' + (h + 6).toFixed(1)
+      + '" rx="4" fill="' + upCol + '" fill-opacity="0.28" stroke="' + upCol + '" stroke-width="2"/>';
+    const plus = (x, y, n, anchor) => '<text class="kplus" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '')
+      + ' font-size="12" font-weight="700" fill="' + upCol + '">+' + fmt(n) + '</text>';
     if (phone) {
       // A phone: the same bars lying down, one group under another, so every label has room.
       const lw = 118, rh = 19, gh = 24;
@@ -116,7 +126,8 @@
           s += bar(b, '<rect x="0" y="' + y + '" width="' + W + '" height="' + rh + '" fill="transparent"/>'
             + '<text x="' + (b.logo ? 22 : 0) + '" y="' + (y + 13) + '" font-size="12" fill="' + (b.a2 ? css('--alert2') : css('--text')) + '">' + escX(lab.length > 17 ? lab.slice(0, 16) + '…' : lab) + '</text>'
             + '<rect x="' + lw + '" y="' + (y + 3) + '" width="' + bw.toFixed(1) + '" height="' + (rh - 6) + '" rx="2" fill="' + col(b.c) + '" fill-opacity="0.85"/>'
-            + '<text x="' + (lw + bw + 5).toFixed(1) + '" y="' + (y + 13) + '" font-size="11.5" font-weight="600" fill="' + css('--text') + '">' + fmt(b.n) + '</text>');
+            + '<text x="' + (lw + bw + 5).toFixed(1) + '" y="' + (y + 13) + '" font-size="11.5" font-weight="600" fill="' + css('--text') + '">' + fmt(b.n) + '</text>'
+            + (rise(g, b) ? glow(lw, y + 3, bw, rh - 6) + plus(lw + bw + 12 + 7 * String(fmt(b.n)).length, y + 13, rise(g, b)) : ''));
           y += rh;
         }
         y += 8;
@@ -143,6 +154,7 @@
             + '<text x="' + cx.toFixed(1) + '" y="' + (y - 5).toFixed(1) + '" text-anchor="middle" font-size="11.5" font-weight="600" fill="' + css('--text') + '">' + fmt(b.n) + '</text>'
             + '<text x="' + cx.toFixed(1) + '" y="' + (Y(0) + (b.logo ? 30 : 15)).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + (b.a2 ? css('--alert2') : css('--text')) + '">' + escX(cut(l1)) + '</text>';
           if (l2) inner += '<text x="' + cx.toFixed(1) + '" y="' + (Y(0) + (b.logo ? 42 : 27)).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + css('--dim') + '">' + escX(cut(l2)) + '</text>';
+          if (rise(g, b)) inner += glow(bx, y, w, Math.max(1, Y(0) - y)) + plus(cx, y - 19, rise(g, b), 'middle');
           s += bar(b, inner);
           if (b.logo) imgs += '<img class="klg" src="/owners/' + encodeURIComponent(b.logo) + '.webp" alt="" style="left:' + (cx - 9).toFixed(1) + 'px;top:' + (Y(0) + 4).toFixed(1) + 'px">';
           x += bw;
@@ -161,15 +173,27 @@
     }
   }
 
-  async function load(force) {
+  // Which bars went up between two counts of the same window, and by how much.
+  function rises(a, b) {
+    const flat = (d) => { const m = new Map(); for (const g of groups(d)) for (const x of g.bars) m.set(g.name + '|' + x.label, x.n); return m; };
+    const was = flat(a), by = new Map();
+    for (const [k, n] of flat(b)) if (n > (was.get(k) || 0)) by.set(k, n - (was.get(k) || 0));
+    if (!by.size) return null;
+    return { by, a2: by.has('Protocol|ALERT2') && !by.has('Protocol|ALERT') };
+  }
+
+  async function load(force, poked) {
     const r = typeof timeRange === 'function' ? timeRange() : { t0: Date.now() - 30 * 60000, t1: Date.now(), zoomed: false };
     const key = r.zoomed ? Math.round(r.t0) + '-' + Math.round(r.t1) : S.win;
     if (K.busy || (!force && key === K.key && Date.now() - K.at < 30000)) return;
     K.busy = true;
     try {
       const q = r.zoomed ? '?t0=' + Math.round(r.t0) + '&t1=' + Math.round(r.t1) : '?t0=' + Math.round(r.t0);
-      K.data = await api('/api/heard/kinds' + q);
-      K.key = key; K.at = Date.now();
+      const d = await api('/api/heard/kinds' + q);
+      // Only a rise from a reading that just came in lights a bar: not the first
+      // count, not a new window, and not the half-minute refresh after time away.
+      K.up = poked && !document.hidden && K.data && key === K.key && Date.now() - K.at < 60000 ? rises(K.data, d) : null;
+      K.data = d; K.key = key; K.at = Date.now();
       draw();
     } catch (_) {} finally { K.busy = false; }
   }
@@ -187,4 +211,13 @@
     }
   };
   window.addEventListener('resize', () => { K.drawnW = 0; });
+
+  // A reading came in: count again a moment later (the agent has added it by
+  // then), and at most every four seconds, so a busy minute is one request
+  // every few seconds and not one a reading.
+  window.kindsPoke = function () {
+    if (S.tab !== 'dash' || K.pokeT || document.hidden) return;
+    const wait = Math.max(1200, K.pokeAt + 4000 - Date.now());
+    K.pokeT = setTimeout(() => { K.pokeT = 0; K.pokeAt = Date.now(); load(true, true); }, wait);
+  };
 })();

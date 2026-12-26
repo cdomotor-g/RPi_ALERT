@@ -306,6 +306,80 @@ function tileHtml(k, v, sub, cls, tip) {
     + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>';
 }
 
+// ── number cards (0.38): an icon in the top right of each, and a glow when a count goes up ──
+
+// Each icon is a small line drawing in the card's own colour; Flood-Net's is its mark.
+const CARD_ICONS = {
+  heard: '<path d="M12 21V11"/><circle cx="12" cy="9" r="1.6"/><path d="M8.2 5.6a5.4 5.4 0 0 0 0 6.8M15.8 5.6a5.4 5.4 0 0 1 0 6.8M5.6 3.4a9 9 0 0 0 0 11.2M18.4 3.4a9 9 0 0 1 0 11.2"/>',
+  alert: '<path d="M2 15h3V8h3v7h3V8h3v7h3V8h3v7h2"/>',
+  alert2: '<rect x="3" y="5" width="18" height="5" rx="1.2"/><rect x="3" y="14" width="18" height="5" rx="1.2"/><path d="M6.5 7.5h3M6.5 16.5h3M13 7.5h4.5M13 16.5h4.5"/>',
+  rx: '<rect x="2.5" y="8" width="14" height="8" rx="2"/><path d="M16.5 10.5h3v3h-3M6 12h6"/><path d="M19.5 12h2"/>',
+  send: '<path d="M7 17.5h-.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 16.6 8.1 3.8 3.8 0 0 1 17.5 17.5H17"/><path d="M12 19.5v-7M9 15l3-3 3 3"/>',
+  wait: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
+  chip: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5" rx=".6"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21"/>',
+  release: '<path d="M3.5 8 12 3.5 20.5 8v8L12 20.5 3.5 16z"/><path d="M3.5 8 12 12.5 20.5 8M12 12.5v8"/>',
+  updates: '<path d="M19.5 12a7.5 7.5 0 0 1-13 5.1M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.8 3.6v3.5h-3.5M6.2 20.4v-3.5h3.5"/>',
+};
+function cardIcon(name) {
+  if (name === 'floodnet') return '<img src="floodnet.svg" alt="">';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (CARD_ICONS[name] || '') + '</svg>';
+}
+
+// Lights a card, or a part of one, for a moment: the glow is a fresh element
+// each time, so a second rise restarts it, and nothing runs once it fades.
+function flare(el, cls, html) {
+  if (!el) return;
+  const old = el.querySelector(':scope > .' + cls);
+  if (old) old.remove();
+  const f = document.createElement('span');
+  f.className = cls; f.setAttribute('aria-hidden', 'true');
+  if (html) f.textContent = html;
+  f.addEventListener('animationend', () => f.remove(), { once: true });
+  el.appendChild(f);
+}
+
+// Number cards kept in place: built once, then only the words that change are
+// written, so a glow is not cut short by the next refresh. Each card:
+// { k, v (HTML), sub (HTML), cls, tip, icon, n (a count: it glows when it rises),
+//   pulse (any change in it pulses the icon) }.
+function numberCards(box, cards) {
+  if (!box) return;
+  // Glow only for a rise seen while watching: not after the browser tab was
+  // hidden, nor when coming back to the overview after a while away.
+  const fresh = !document.hidden && box.offsetParent !== null && Date.now() - (Number(box.dataset.at) || 0) < 20000;
+  box.dataset.at = Date.now();
+  const keyOf = (c) => c.k;
+  if (box.dataset.keys !== cards.map(keyOf).join('|')) {
+    box.innerHTML = cards.map(c => '<div class="stat" data-k="' + esc(c.k) + '"><span class="si"></span><div class="v"></div><div class="k"></div><div class="sub"></div></div>').join('');
+    box.dataset.keys = cards.map(keyOf).join('|');
+  }
+  cards.forEach((c, i) => {
+    const el = box.children[i];
+    const cls = 'stat' + (c.cls ? ' ' + c.cls : '') + (c.icon ? ' has-icon' : '');
+    if (el.className !== cls) el.className = cls;
+    if ((c.tip || '') !== (el.getAttribute('title') || '')) { if (c.tip) el.setAttribute('title', c.tip); else el.removeAttribute('title'); }
+    setHtml(el.querySelector('.si'), c.icon ? cardIcon(c.icon) : '');
+    setHtml(el.querySelector('.v'), c.v);
+    setHtml(el.querySelector('.k'), esc(c.k));
+    const sub = el.querySelector('.sub');
+    setHtml(sub, c.sub || ''); sub.hidden = !c.sub;
+    if (typeof c.n === 'number' && Number.isFinite(c.n)) {
+      const was = el.dataset.n != null ? Number(el.dataset.n) : null;
+      if (fresh && was != null && c.n > was) {
+        flare(el, 'sglow');
+        flare(el, 'splus', '+' + (c.n - was).toLocaleString('en-AU'));
+      }
+      el.dataset.n = c.n;
+    }
+    if (c.pulse != null) {
+      const was = el.dataset.p;
+      if (fresh && was != null && was !== String(c.pulse)) flare(el.querySelector('.si'), 'spulse');
+      el.dataset.p = String(c.pulse);
+    }
+  });
+}
+
 function renderGlance() {
   const box = $('#glance'), s = S.status;
   if (!box || !s) return;
@@ -316,17 +390,22 @@ function renderGlance() {
   const waiting = (m.queued || 0) + (m.waitingForClock || 0);
   const u = S.upd, l = u && u.last, failed = l && (l.state === 'failed' || l.state === 'rolled-back');
   const nw = S.newest;
-  const tiles = [
-    tileHtml('Flood-Net', esc(word), m.label ? esc('as “' + m.label + '”') : '', cls, m.lastError || ''),
-    tileHtml('Waiting to send', esc(waiting), waiting ? 'kept here until Flood-Net takes them' : 'nothing waiting', waiting > 50 ? 'warn' : ''),
-    tileHtml('Last post', m.lastOkAt ? esc(ago(Date.now() - m.lastOkAt).replace(' ago', '')) : '—', m.lastOkAt ? 'ago' : 'none yet', m.lastOkAt && Date.now() - m.lastOkAt > 30 * MIN && m.enabled ? 'warn' : ''),
-    tileHtml('This Pi runs', esc(s.version || '—'), 'RPi ALERT'),
-    tileHtml('Newest release', nw ? esc(nw.version) : '—', nw ? (nw.newer ? '<span class="warn-t">an update is waiting</span>' : 'this Pi is up to date') : 'checked when you are logged in', nw && nw.newer ? 'warn' : ''),
-    tileHtml('Updates', u && u.available ? (u.auto ? 'Nightly' : 'By hand') : '—',
-      failed ? '<span class="bad-t">last one failed ' + esc(ago(Date.now() - l.at * 1000)) + '</span>' : l ? esc((UPDATE_STATES[l.state] || l.state) + ' ' + ago(Date.now() - l.at * 1000)) : '',
-      failed ? 'bad' : '', failed ? l.message : ''),
-  ];
-  setHtml(box, tiles.join(''));
+  // Waiting to send: amber from 50 readings kept here (about two minutes of a
+  // busy network), red from 500 (Flood-Net out of reach for a while).
+  const wcls = waiting >= 500 ? 'bad' : waiting >= 50 ? 'warn' : '';
+  numberCards(box, [
+    { k: 'Flood-Net', v: esc(word), sub: m.label ? esc('as “' + m.label + '”') : '', cls, tip: m.lastError || '', icon: 'send', pulse: m.lastOkAt || 0 },
+    { k: 'Waiting to send', v: esc(waiting), sub: waiting ? 'kept here until Flood-Net takes them' : 'nothing waiting', cls: wcls, icon: 'wait',
+      tip: 'Readings kept on this Pi that have not reached Flood-Net yet. Amber from 50, red from 500.' },
+    { k: 'Last post', v: m.lastOkAt ? esc(ago(Date.now() - m.lastOkAt).replace(' ago', '')) : '—', sub: m.lastOkAt ? 'ago' : 'none yet',
+      cls: m.lastOkAt && Date.now() - m.lastOkAt > 30 * MIN && m.enabled ? 'warn' : '', icon: 'clock' },
+    { k: 'This Pi runs', v: esc(s.version || '—'), sub: 'RPi ALERT', icon: 'chip' },
+    { k: 'Newest release', v: nw ? esc(nw.version) : '—', sub: nw ? (nw.newer ? '<span class="warn-t">an update is waiting</span>' : 'this Pi is up to date') : 'checked when you are logged in',
+      cls: nw && nw.newer ? 'warn' : '', icon: 'release' },
+    { k: 'Updates', v: u && u.available ? (u.auto ? 'Nightly' : 'By hand') : '—',
+      sub: failed ? '<span class="bad-t">last one failed ' + esc(ago(Date.now() - l.at * 1000)) + '</span>' : l ? esc((UPDATE_STATES[l.state] || l.state) + ' ' + ago(Date.now() - l.at * 1000)) : '',
+      cls: failed ? 'bad' : '', tip: failed ? l.message : '', icon: 'updates' },
+  ]);
 }
 
 // ── how many bursts each channel reads ──────────────────────────────────────

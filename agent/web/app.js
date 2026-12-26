@@ -308,12 +308,13 @@ function renderStats() {
   if (!s) return;
   const m = s.meganet;
   const rx = receivers().filter(d => d.kind !== 'gps');
-  const stats = [
-    ['Readings heard', s.counts.readings], ['ALERT', s.counts.alert || 0], ['ALERT2', s.counts.alert2 || 0],
-    ['Stored in Flood-Net', m.accepted],
-    ['Receivers receiving', rx.filter(d => d.state === 'running').length + ' / ' + rx.length],
-  ];
-  $('#stats').innerHTML = stats.map(([k, v]) => '<div class="stat"><div class="v">' + esc(v) + '</div><div class="k">' + esc(k) + '</div></div>').join('');
+  numberCards($('#stats'), [
+    { k: 'Readings heard', v: esc(s.counts.readings), n: s.counts.readings, icon: 'heard' },
+    { k: 'ALERT', v: esc(s.counts.alert || 0), n: s.counts.alert || 0, icon: 'alert', cls: 'i-alert' },
+    { k: 'ALERT2', v: esc(s.counts.alert2 || 0), n: s.counts.alert2 || 0, icon: 'alert2', cls: 'i-alert2' },
+    { k: 'Stored in Flood-Net', v: esc(m.accepted), n: Number(m.accepted) || 0, icon: 'floodnet' },
+    { k: 'Receivers receiving', v: esc(rx.filter(d => d.state === 'running').length + ' / ' + rx.length), icon: 'rx' },
+  ]);
 }
 
 // Why a stick's channel is not decoded (web/sdr-plan.js), in a few words.
@@ -2289,7 +2290,8 @@ function connectEvents() {
   if (S.sse) S.sse.close();
   const es = new EventSource('/api/events');
   S.sse = es;
-  es.addEventListener('reading', (e) => { S.readings.unshift(JSON.parse(e.data)); if (S.readings.length > 500) S.readings.length = 500; readingsPaced(true); renderCharts(); });
+  es.addEventListener('reading', (e) => { S.readings.unshift(JSON.parse(e.data)); if (S.readings.length > 500) S.readings.length = 500; readingsPaced(true); renderCharts();
+    if (typeof kindsPoke === 'function') kindsPoke(); });
   es.addEventListener('burst', (e) => { S.bursts.unshift(JSON.parse(e.data)); if (S.bursts.length > 2000) S.bursts.length = 2000; renderCharts(); });
   es.addEventListener('burst-outcome', (e) => {
     const o = JSON.parse(e.data), b = S.bursts.find(x => x.t === o.t && x.receiver === o.receiver);

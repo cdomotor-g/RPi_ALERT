@@ -502,3 +502,37 @@ html.kiosk .reload-note { display: none; }
 .kinds-plot .kb { cursor: default; }
 .kinds-plot .kb:hover rect { fill-opacity: 1; }
 .kinds-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 24px; }
+
+/* ── 0.38: icons on the number cards, and a glow when a count goes up ──────
+   Only opacity and transform move, so the glows cost the kiosk next to
+   nothing, and nothing runs once they fade. */
+.stat { position: relative; }
+.stat.has-icon { padding-right: 44px; }
+.stat .si { position: absolute; top: 9px; right: 10px; width: 24px; height: 24px; color: var(--dim); opacity: .85; }
+.stat .si svg, .stat .si img { display: block; width: 24px; height: 24px; }
+.stat.i-alert .si { color: var(--alert); }
+.stat.i-alert2 .si { color: var(--alert2); }
+.stat.ok .si { color: var(--ok); } .stat.warn .si { color: var(--warn); } .stat.bad .si { color: var(--bad); }
+.stat .sglow { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--text), 0 0 18px 2px color-mix(in srgb, var(--text) 45%, transparent);
+  background: color-mix(in srgb, var(--text) 8%, transparent); animation: glowfade 1.6s ease-out forwards; }
+.stat.i-alert2 .sglow { box-shadow: 0 0 0 2px var(--alert2), 0 0 18px 2px color-mix(in srgb, var(--alert2) 55%, transparent);
+  background: color-mix(in srgb, var(--alert2) 12%, transparent); }
+.stat.i-alert .sglow { box-shadow: 0 0 0 2px var(--alert), 0 0 18px 2px color-mix(in srgb, var(--alert) 50%, transparent);
+  background: color-mix(in srgb, var(--alert) 10%, transparent); }
+.stat .splus { position: absolute; right: 42px; top: 10px; font-weight: 700; font-size: .95em; color: var(--text); pointer-events: none;
+  font-variant-numeric: tabular-nums; animation: plusup 1.8s ease-out forwards; }
+.stat.i-alert2 .splus { color: var(--alert2); } .stat.i-alert .splus { color: var(--alert); }
+.stat .si .spulse { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--ok); pointer-events: none;
+  animation: pulsering 1.2s ease-out forwards; }
+.kinds-plot .kglow { animation: glowfade 1.6s ease-out forwards; pointer-events: none; }
+.kinds-plot .kplus { animation: plusup 1.8s ease-out forwards; pointer-events: none; }
+@keyframes glowfade { 0% { opacity: 1; } 35% { opacity: .9; } 100% { opacity: 0; } }
+@keyframes plusup { 0% { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; transform: translateY(0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px); } }
+@keyframes pulsering { 0% { opacity: .9; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.5); } }
+/* Asked for less motion: the glows still show, but fade in place without moving. */
+@media (prefers-reduced-motion: reduce) {
+  .stat .splus, .kinds-plot .kplus { animation: plusstill 1.8s linear forwards; }
+  .stat .si .spulse { animation: glowfade 1.2s linear forwards; }
+  @keyframes plusstill { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+}
