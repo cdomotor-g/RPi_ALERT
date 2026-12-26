@@ -25,8 +25,11 @@ const SAVE_EVERY_MS = 10 * 60 * 1000;
 const QUIET_MIN_MS = 2 * HOUR;       // never "quiet" sooner than this
 const QUIET_TIMES = 3;               // …nor before three of its usual gaps
 const FREQ_TOL_HZ = 3000;
+const MINUTE = 60 * 1000;
+const RECENT_MS = 31 * MINUTE;        // the minute counts behind the 30 min view of the kinds card
 
 const hourOf = (t) => Math.floor(t / HOUR) * HOUR;
+const minuteOf = (t) => Math.floor(t / MINUTE) * MINUTE;
 const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) / 10);
 
 // How a reading reached this Pi, from the frequency it was heard on.
@@ -70,6 +73,12 @@ class Heard {
     this.file = path.join(agent.dataDir, 'heard.json');
     this.now = opts.now || (() => Date.now());
     this.map = new Map();     // key → station record (below)
+    // For the kinds card: the last half hour a minute at a time, each minute's
+    // readings counted by what they were ([t, Map(group|label → n)]), and the
+    // repeats (copies) of the last day a minute at a time ([t, n]).
+    this.recent = [];
+    this.copyMins = [];
+    this.kindsCache = null;
     this.timers = [];
     this.onReading = (r) => this.add(r);
     this.onCopy = (c) => this.copy(c);
@@ -84,6 +93,7 @@ class Heard {
         rec.hours = (rec.hours || []).filter(h => Array.isArray(h) && h[0] >= hourOf(since));
         this.map.set(rec.key, rec);
       }
+      if (Array.isArray(j.copyMins)) this.copyMins = j.copyMins.filter(c => Array.isArray(c) && c[0] >= this.now() - DAY);
     } catch (_) {}
     return this;
   }
@@ -107,7 +117,7 @@ class Heard {
     this.trim();
     try {
       const tmp = this.file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: this.now(), stations: [...this.map.values()] }));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: this.now(), stations: [...this.map.values()], copyMins: this.copyMins }));
       fs.renameSync(tmp, this.file);
     } catch (e) { if (this.log) this.log.warn('could not save the stations heard: ' + e.message); }
   }
@@ -160,6 +170,13 @@ class Heard {
     if (r.station) { rec.name = r.station.name || rec.name; if (r.station.km != null) rec.km = r.station.km; }
     if (!rec.aids.includes(String(r.alert_id))) rec.aids.push(String(r.alert_id));
     if (r.kind && !rec.kinds.includes(r.kind)) rec.kinds.push(r.kind);
+    // How many of each kind and protocol (0.37): a station carries a rain gauge, a battery and a level on different addresses.
+    if (!rec.kindN) rec.kindN = {};
+    if (!rec.protoN) rec.protoN = {};
+    const ty = typeOf(r.kind);
+    rec.kindN[ty] = (rec.kindN[ty] || 0) + 1;
+    const pr = r.protocol === 'alert2' ? 'alert2' : 'alert';
+    rec.protoN[pr] = (rec.protoN[pr] || 0) + 1;
     rec.last = t; rec.count++;
     rec.lastEng = r.eng != null ? String(r.eng) : null; rec.lastKind = r.kind || null;
     rec.lastSnr = r1(r.snr_db);
@@ -171,6 +188,7 @@ class Heard {
     const p = this.pathFor(r);
     const label = pathLabel(p);
     rec.paths[label] = (rec.paths[label] || 0) + 1;
+    this.tally(t, rec, r.protocol, Number.isFinite(f) ? f : null, label, r.kind);
     // This hour's count and signal.
     const h0 = hourOf(t);
     let h = rec.hours[rec.hours.length - 1];
@@ -191,12 +209,94 @@ class Heard {
     const key = cands[0] ? 'st:' + cands[0].id : 'aid:' + c.alert_id;
     const rec = this.map.get(key);
     if (rec) rec.copies++;
+    const m0 = minuteOf(this.now()), lastC = this.copyMins[this.copyMins.length - 1];
+    if (lastC && lastC[0] === m0) lastC[1]++; else this.copyMins.push([m0, 1]);
+    while (this.copyMins.length && this.copyMins[0][0] < m0 - DAY) this.copyMins.shift();
   }
 
   // The owner, and the file of their logo, for a station in the register.
   ownerOf(id) {
     const st = id != null && this.agent.stations && this.agent.stations.byId ? this.agent.stations.byId(id) : null;
     return st && st.owner ? (st.logo ? { owner: st.owner, logo: st.logo } : { owner: st.owner }) : {};
+  }
+
+  // One reading into this minute's counts by kind (the kinds card's 30 min view).
+  tally(t, rec, protocol, mhz, pathLbl, kind) {
+    const m0 = minuteOf(t);
+    let last = this.recent[this.recent.length - 1];
+    if (!last || last[0] !== m0) { last = [m0, new Map()]; this.recent.push(last); }
+    while (this.recent.length && this.recent[0][0] < m0 - RECENT_MS) this.recent.shift();
+    const o = this.ownerOf(rec.id);
+    for (const k of ['o|' + (o.owner || '') + '|' + (o.logo || ''), 'p|' + (protocol === 'alert2' ? 'alert2' : 'alert'),
+      't|' + typeOf(kind), 'f|' + this.channelOf(mhz), 'w|' + pathLbl]) last[1].set(k, (last[1].get(k) || 0) + 1);
+  }
+
+  // A frequency as the channel this Pi listens on that it falls on, in MHz to four places.
+  channelOf(mhz) {
+    if (mhz == null || !Number.isFinite(Number(mhz))) return '';
+    const hz = Math.round(Number(mhz) * 1e6);
+    let best = null;
+    for (const l of this.listeningCached()) if (Math.abs(l - hz) <= FREQ_TOL_HZ && (best == null || Math.abs(l - hz) < Math.abs(best - hz))) best = l;
+    return ((best != null ? best : hz) / 1e6).toFixed(4);
+  }
+  listeningCached() {
+    const t = this.now();
+    if (!this.lc || t - this.lc.t > 60 * 1000) this.lc = { t, hz: this.listening() };
+    return this.lc.hz;
+  }
+
+  // The readings heard between t0 and t1 counted by owner, protocol, type,
+  // frequency and the way they came, for the kinds card; and the bursts that
+  // were repeats or decoded nothing. From the minute counts when the stretch is
+  // within the last half hour, otherwise from each station's hours (a whole
+  // hour at a time, and its frequencies and paths shared out as its week's
+  // were). Every group adds up to the same number of readings.
+  kinds(t0, t1) {
+    const now = this.now();
+    t1 = Number.isFinite(Number(t1)) && Number(t1) > 0 ? Math.min(Number(t1), now) : now;
+    t0 = Number.isFinite(Number(t0)) && Number(t0) > 0 ? Math.max(Number(t0), now - DAY) : now - 30 * MINUTE;
+    const cacheKey = Math.round(t0 / 15000) + ':' + Math.round(t1 / 15000);
+    if (this.kindsCache && this.kindsCache.key === cacheKey && now - this.kindsCache.at < 15000) return this.kindsCache.out;
+    const by = new Map(), add = (k, n) => { if (n > 0) by.set(k, (by.get(k) || 0) + n); };
+    const minutes = t0 >= now - RECENT_MS;
+    let readings = 0;
+    if (minutes) {
+      for (const [m0, mp] of this.recent) {
+        if (m0 + MINUTE <= t0 || m0 > t1) continue;
+        for (const [k, n] of mp) add(k, n);
+      }
+      for (const [k, n] of by) if (k.startsWith('p|')) readings += n;
+    } else {
+      for (const rec of this.map.values()) {
+        let n = 0;
+        for (const h of rec.hours) if (h[0] + HOUR > t0 && h[0] <= t1) n += h[1];
+        if (!n) continue;
+        readings += n;
+        const o = this.ownerOf(rec.id);
+        add('o|' + (o.owner || '') + '|' + (o.logo || ''), n);
+        const pw = rec.protoN ? Object.entries(rec.protoN) : [[rec.protocol === 'alert2' ? 'alert2' : 'alert', 1]];
+        share(n, pw.map(([k, c]) => ['p|' + k, c])).forEach(([k, v]) => add(k, v));
+        const kw = rec.kindN ? Object.entries(rec.kindN) : [[typeOf(rec.lastKind), 1]];
+        share(n, kw.map(([k, c]) => ['t|' + k, c])).forEach(([k, v]) => add(k, v));
+        share(n, Object.entries(rec.freqs || {}).map(([f, c]) => ['f|' + this.channelOf(Number(f)), c])).forEach(([k, v]) => add(k, v));
+        share(n, Object.entries(rec.paths || {}).map(([l, c]) => ['w|' + l, c])).forEach(([k, v]) => add(k, v));
+      }
+    }
+    const group = (g) => [...by].filter(([k]) => k.startsWith(g + '|')).map(([k, n]) => [k.slice(2), n]).sort((a, b) => b[1] - a[1]);
+    // Repeats from the copies counted a minute at a time; bursts that decoded
+    // nothing, and every burst, from the receivers' history (lib/history.js).
+    let copies = 0, failed = 0, bursts = 0;
+    for (const [m0, n] of this.copyMins) if (m0 + MINUTE > t0 && m0 <= t1) copies += n;
+    const hist = this.agent.history && this.agent.history.rx;
+    if (hist) for (const r of hist.values()) for (const row of r.rows) if (row[0] + MINUTE > t0 && row[0] <= t1) { bursts += row[1] || 0; failed += row[6] || 0; }
+    const owners = group('o').map(([k, n]) => { const [owner, logo] = k.split('|'); return { label: owner || null, logo: logo || null, n }; });
+    const paths = group('w').map(([k, n]) => Object.assign(parseLabel(k), { n }));
+    const out = { now, t0, t1, from: minutes ? 'minutes' : 'hours', since: minutes && this.recent.length ? this.recent[0][0] : null,
+      readings, bursts, owners, protocols: group('p').map(([k, n]) => ({ label: k, n })), types: group('t').map(([k, n]) => ({ label: k, n })),
+      freqs: group('f').map(([k, n]) => ({ label: k || null, n })).sort((a, b) => String(a.label).localeCompare(String(b.label))), paths,
+      copies, failed };
+    this.kindsCache = { key: cacheKey, at: now, out };
+    return out;
   }
 
   // Whether a station has gone quiet: silent for three of its usual gaps, and two hours at least.
@@ -290,4 +390,23 @@ function parseLabel(label) {
   return { how, via: [guess ? rest.slice(0, -1) : rest], guess };
 }
 
-module.exports = { Heard, pathOf, pathLabel, parseLabel, KEEP_MS };
+// What an address measures, short: WL, RN, BT, or ? when the register does not say.
+function typeOf(kind) {
+  const k = String(kind || '').toLowerCase();
+  if (/batt|volt/.test(k)) return 'BT';
+  if (/rain/.test(k)) return 'RN';
+  if (/lvl|level|stage|height|river/.test(k)) return 'WL';
+  return '?';
+}
+
+// n shared out across [key, weight] in proportion, in whole numbers that add up to n.
+function share(n, parts) {
+  const tot = parts.reduce((a, p) => a + p[1], 0);
+  if (!tot) return [];
+  const out = parts.map(([k, w]) => [k, Math.floor(n * w / tot), (n * w / tot) % 1]);
+  let left = n - out.reduce((a, p) => a + p[1], 0);
+  out.slice().sort((a, b) => b[2] - a[2]).forEach(p => { if (left > 0) { p[1]++; left--; } });
+  return out.filter(p => p[1] > 0).map(p => [p[0], p[1]]);
+}
+
+module.exports = { Heard, pathOf, pathLabel, parseLabel, typeOf, share, KEEP_MS };

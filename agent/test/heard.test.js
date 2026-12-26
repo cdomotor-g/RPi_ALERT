@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { Heard, pathOf, pathLabel, parseLabel } = require('../lib/heard');
+const { Heard, pathOf, pathLabel, parseLabel, typeOf, share } = require('../lib/heard');
 const { Stations, buildIndex } = require('../lib/stations');
 
 // Made-up places and names: a repeater that sends on 151.95 and listens on
@@ -154,4 +154,37 @@ test('through the agent: a reading names its burst, and the burst carries who it
   assert.equal(board.stations.find(s => s.key === 'aid:6129').copies, 1);
   assert.equal(board.stations.find(s => s.key === 'aid:6130').paths[0].how, 'alert2');
   agent.heard.stop();
+});
+
+test('the readings in a stretch, counted by kind: the minute counts for the last half hour, the hours for longer', () => {
+  const now = { t: Date.UTC(2026, 11, 26, 4, 0, 0) };
+  const { a, h } = agentWith(now);
+  h.start();
+  a.emit('reading', reading(101, 151.5));
+  a.emit('reading', reading(101, 151.95, { kind: 'RAIN' }));
+  a.emit('reading', reading(900, 151.95, { kind: 'BATTERY', protocol: 'alert2' }));
+  a.emit('copy', { alert_id: 101, freq_mhz: 151.5 });
+  now.t += 60e3;
+  const k = h.kinds(now.t - 30 * 60e3);
+  assert.equal(k.from, 'minutes');
+  assert.equal(k.readings, 3);
+  assert.equal(k.copies, 1, 'a repeat counts as a burst that was not new');
+  const n = (arr, l) => (arr.find(x => x.label === l) || { n: 0 }).n;
+  assert.equal(n(k.protocols, 'alert'), 2);
+  assert.equal(n(k.protocols, 'alert2'), 1);
+  assert.equal(n(k.types, 'RN'), 2);
+  assert.equal(n(k.types, 'BT'), 1);
+  for (const g of ['owners', 'protocols', 'types', 'freqs', 'paths']) assert.equal(k[g].reduce((s, x) => s + x.n, 0), 3, 'every group adds up to the readings: ' + g);
+  const day = h.kinds(now.t - 24 * 3600e3);
+  assert.equal(day.from, 'hours');
+  assert.equal(day.readings, 3);
+  h.stop();
+});
+
+test('a type from the register\'s kind, and a count shared out without losing any', () => {
+  assert.equal(typeOf('RAIN'), 'RN');
+  assert.equal(typeOf('BATTERY'), 'BT');
+  assert.equal(typeOf(null), '?');
+  const parts = share(7, [['a', 2], ['b', 1]]);
+  assert.equal(parts.reduce((s, x) => s + x[1], 0), 7);
 });

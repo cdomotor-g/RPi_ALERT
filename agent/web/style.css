@@ -477,3 +477,28 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .reload-note { margin: 8px 16px 0; padding: 8px 12px; border: 1px solid var(--accent, #3b82f6); border-radius: 8px; font-size: .9em; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .reload-note[hidden] { display: none; }
 html.kiosk .reload-note { display: none; }
+
+/* The close-up's lines from a burst's dot to its row (0.37): faint, lit when pointed at. */
+.wfz { position: relative; }
+#wfz-lead { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 3; overflow: visible; }
+#wfz-lead path { fill: none; stroke: #cfe3f5; stroke-width: 1; stroke-opacity: .28; }
+#wfz-lead path.a2 { stroke: var(--alert2); stroke-opacity: .45; }
+#wfz-lead path.on { stroke: #fff; stroke-width: 2; stroke-opacity: 1; }
+#wfz-lead path.a2.on { stroke: var(--alert2); }
+#wfz-lead circle { fill: none; stroke: #fff; stroke-width: 1.6; display: none; }
+#wfz-lead circle.a2 { stroke: var(--alert2); }
+#wfz-lead circle.on { display: inline; }
+.bl.lead-on { background: color-mix(in srgb, var(--accent) 18%, transparent); border-radius: 4px; }
+.bl.a2.lead-on { background: color-mix(in srgb, var(--alert2) 22%, transparent); }
+.wfkey svg.ks .a2d { fill: var(--alert2); stroke: #fff; stroke-width: 1; }
+.wfz-side { padding-left: 28px; }
+@media (max-width: 760px) { .wfz-side { padding-left: 0; } #wfz-lead { display: none; } }
+
+/* Heard, by kind (0.37): bars of the readings in This Pi's window, by owner, protocol, type, frequency and path. */
+.kinds-card { display: flex; flex-direction: column; margin-top: 16px; }
+.kinds-plot { position: relative; flex: 1 1 auto; min-height: 220px; }
+.kinds-plot svg { display: block; width: 100%; }
+.kinds-plot .klg { position: absolute; width: 18px; height: 18px; object-fit: contain; border-radius: 3px; background: #fff; pointer-events: none; }
+.kinds-plot .kb { cursor: default; }
+.kinds-plot .kb:hover rect { fill-opacity: 1; }
+.kinds-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 24px; }

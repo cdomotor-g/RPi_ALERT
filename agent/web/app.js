@@ -551,7 +551,7 @@ function renderCharts(now) {
 
 function drawCharts() {
   $$('[data-win]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.win === S.win)));
-  if (S.tab === 'dash') { drawRadio(); renderRxList(); renderPi(); renderLastBursts(); if (typeof renderOverviewExtras === 'function') renderOverviewExtras(); }
+  if (S.tab === 'dash') { drawRadio(); renderRxList(); renderPi(); renderLastBursts(); if (typeof renderOverviewExtras === 'function') renderOverviewExtras(); if (typeof renderKinds === 'function') renderKinds(); }
   if (S.tab === 'bursts') { renderBursts(); renderBurstRows(); }
 }
 
@@ -1483,8 +1483,19 @@ function drawZoom(sticks, R, z) {
       g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = dpr;
       g.beginPath(); g.moveTo(x0, y); g.lineTo(x, y); g.stroke();
     }
-    g.fillStyle = col;
-    g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, 7); g.fill();
+    const a2m = !!(m.b.read && m.b.read.alert2) || m.b.protocol === 'alert2';
+    if (a2m && (f === 'ok' || f === 'a2')) {
+      g.fillStyle = Charts.alpha('--alert2', 1);
+      g.beginPath(); g.arc(x, y, 3.6 * dpr, 0, 7); g.fill();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 1.1 * dpr; g.stroke();
+    } else if (a2m) {
+      g.fillStyle = col; g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, 7); g.fill();
+      g.strokeStyle = Charts.alpha('--alert2', 1); g.lineWidth = 1.6 * dpr; g.beginPath(); g.arc(x, y, 5 * dpr, 0, 7); g.stroke();
+    } else {
+      g.fillStyle = col;
+      g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, 7); g.fill();
+    }
+    m._px = [x / dpr, y / dpr, a2m];
   }
   // The channels' names, each with the repeater heard most on it over the
   // waterfall's time above it: each in the first row where it touches no
@@ -1554,7 +1565,7 @@ function drawZoom(sticks, R, z) {
   // top, so each burst sits level with its row.
   const bh = document.querySelector('.wfz-side .blhead');
   if (bh) { bh.style.height = ''; if (!under) bh.style.height = Math.max(0, Math.round(zc.getBoundingClientRect().top - bh.getBoundingClientRect().top)) + 'px'; }
-  let lastY = -99;
+  let lastY = -99; const leadMarks = [];
   for (const m of marks) {
     if (m.hz < zlo || m.hz > zhi) continue;
     let y = under ? lastY + 17 : Math.max(0, (m.row + 0.5) * rh - 8);
@@ -1579,7 +1590,8 @@ function drawZoom(sticks, R, z) {
     const ty = shown ? kindShort(lead && lead.kind) : null;
     const tip = hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz' + (off != null ? ' · carrier ' + offText(off) + ' off the channel' : b.read && b.read.cfoSplit ? ' · two carriers in one burst' : '')
       + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '');
-    out.push('<div class="bl' + (isA2 ? ' a2' : '') + '" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
+    m._li = String(out.length); leadMarks.push(m);
+    out.push('<div class="bl' + (isA2 ? ' a2' : '') + '" data-li="' + out.length + '" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
       + '<span class="bl-t' + (ty ? ' ' + ty.c : ' none') + '"' + (ty ? ' title="' + esc(ty.t) + '"' : '') + '>' + esc(ty ? ty.s : '') + '</span>'
       + '<span class="bl-v' + (shown ? '' : ' none') + '">' + esc(shown ? listValue(shown.value) : '—') + '</span>'
       + '<span class="bl-c">' + chanShort(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span></div>');
@@ -1587,14 +1599,59 @@ function drawZoom(sticks, R, z) {
   if (under && out.length) list.style.height = (lastY + 24) + 'px';
   setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet while this page has been open.</div>');
   wireZoomHover();
+  if (!under) drawLeaders(zc, list, leadMarks); else { const sv = $('#wfz-lead'); if (sv) sv.innerHTML = ''; S.leadDots = []; }
 }
+
+// A line from each of the newest bursts' dots on the close-up to its row in
+// the list, faint, and bright for the one pointed at (its row, or its dot).
+// Only the newest LEAD_N: older ones pile up and the lines would knot.
+const LEAD_N = 10;
+function drawLeaders(zc, list, ms) {
+  const box = $('#wfz');
+  if (!box) return;
+  let sv = $('#wfz-lead');
+  if (!sv) { sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); sv.id = 'wfz-lead'; sv.setAttribute('aria-hidden', 'true'); box.appendChild(sv); }
+  const B = box.getBoundingClientRect(), Z = zc.getBoundingClientRect(), rows = list.querySelectorAll('.bl');
+  sv.setAttribute('width', B.width); sv.setAttribute('height', B.height);
+  const byLi = {}; rows.forEach(r => { byLi[r.dataset.li] = r; });
+  const newest = ms.filter(m => byLi[m._li] && m._px).sort((p, q) => q.b.t - p.b.t).slice(0, LEAD_N);
+  S.leadDots = [];
+  const parts = [];
+  for (const m of newest) {
+    const r = byLi[m._li], dot = r.querySelector('i'), D = (dot || r).getBoundingClientRect();
+    const x1 = Z.left - B.left + m._px[0], y1 = Z.top - B.top + m._px[1];
+    const xe = Z.right - B.left + 1, x2 = D.left - B.left - 2, y2 = D.top - B.top + D.height / 2;
+    const a2 = m._px[2] ? 'a2' : '';
+    parts.push('<path data-li="' + m._li + '" class="' + a2 + '" d="M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' H' + xe.toFixed(1)
+      + ' C' + (xe + 14).toFixed(1) + ' ' + y1.toFixed(1) + ' ' + (x2 - 10).toFixed(1) + ' ' + y2.toFixed(1) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1) + '"/>'
+      + '<circle data-li="' + m._li + '" class="' + a2 + '" cx="' + x1.toFixed(1) + '" cy="' + y1.toFixed(1) + '" r="7"/>');
+    S.leadDots.push([m._px[0], m._px[1], m._li]);
+  }
+  sv.innerHTML = parts.join('');
+  lightLead(S.leadOn);
+}
+
+// Light one burst's line and row (li: its place in the list), or none.
+function lightLead(li) {
+  S.leadOn = li == null ? null : String(li);
+  const has = S.leadOn != null && !!document.querySelector('#wfz-lead path[data-li="' + S.leadOn + '"]');
+  $$('#wfz-lead [data-li]').forEach(e => e.classList.toggle('on', e.dataset.li === S.leadOn));
+  $$('#wfz-list .bl').forEach(e => e.classList.toggle('lead-on', has && e.dataset.li === S.leadOn));
+}
+document.addEventListener('pointerover', (e) => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const r = t.closest('#wfz-list .bl');
+  if (r) lightLead(r.dataset.li);
+  else if (S.leadOn != null && !t.closest('#wfz-c')) lightLead(null);
+});
 
 // Pointing at the close-up: the frequency, the level, when, and the bursts there.
 function wireZoomHover() {
   const zc = $('#wfz-c');
   if (!zc || zc.dataset.hoverWired) return;
   zc.dataset.hoverWired = '1';
-  const leave = () => { Charts.hideTip(); if (S.hover && S.hover.key === 'zoom') { S.hover = null; drawRadio(); } };
+  const leave = () => { lightLead(null); Charts.hideTip(); if (S.hover && S.hover.key === 'zoom') { S.hover = null; drawRadio(); } };
   const move = (ev) => {
     const R = S.radio;
     if (!R.zoom) return;
@@ -1607,6 +1664,9 @@ function wireZoomHover() {
     if (typeof wfHoverLines === 'function') lines.push(...wfHoverLines(row, hz));
     const ch = nearestChannel(radioSticks(), hz);
     if (ch) lines.push(Channels.mhz(ch.hz) + ' MHz channel · ' + (FORMAT_NAMES[ch.ch.format] || ch.ch.format));
+    const px = ev.clientX - r.left, py = ev.clientY - r.top;
+    const near = (S.leadDots || []).find(d => Math.hypot(d[0] - px, d[1] - py) <= 9);
+    lightLead(near ? near[2] : null);
     S.hover = { key: 'zoom', hz, row };
     Charts.showTip(ev.clientX, ev.clientY, lines.join('\n'));
     drawRadio();

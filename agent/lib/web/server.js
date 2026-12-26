@@ -607,6 +607,8 @@ class WebServer {
     if (p === '/api/history' && req.method === 'GET') return this.json(res, 200, a.history.get(url.searchParams.get('since')));
     // The stations heard (lib/heard.js): the board, and one station's week.
     if (p === '/api/heard' && req.method === 'GET') return this.json(res, 200, a.heard ? a.heard.list() : { stations: [], expected: [] });
+    // The readings heard in a stretch, counted by owner, protocol, type, frequency and path (the kinds card).
+    if (p === '/api/heard/kinds' && req.method === 'GET') return this.json(res, 200, a.heard ? a.heard.kinds(url.searchParams.get('t0'), url.searchParams.get('t1')) : { readings: 0 });
     if (p === '/api/heard/station' && req.method === 'GET') {
       const st = a.heard ? a.heard.station(url.searchParams.get('key')) : null;
       return st ? this.json(res, 200, st) : this.json(res, 404, { error: 'not heard this week' });
