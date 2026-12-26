@@ -14,8 +14,12 @@ mode 0600 because it holds the ingest token):
 
 Six tabs, the first what the Pi's own screen shows:
 
-- **Overview** — the plots together at the top: this Pi's temperature, load and memory, and the
-  radio picture (spectrum and waterfall); then the counts at a glance; each receiver's state (for a
+- **Overview** — under the header, on every tab, one grid of fourteen numbers: whether readings reach
+  Flood-Net and when it last took some, what is waiting and stored there, what has been heard, the
+  receivers, the version (its release date, the newest release and how the last update went), and how
+  the Pi is doing. Then the radio picture (spectrum, waterfall and the bursts beside it) and this
+  Pi's temperature, load and memory, with a **row per station and a square per hour** over the last
+  day, the regular stations that have gone quiet first; the readings heard, by kind; each receiver's state (for a
   stick, each channel's level, bursts and readings, and a *Details* fold with its tuner, window, USB
   port and what its decoders cost) with its charts over 30 minutes, 6 or 24 hours; the **last 10
   bursts**, each with what it came to (its readings, a repeat of one already heard, or nothing);

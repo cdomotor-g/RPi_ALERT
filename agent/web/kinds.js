@@ -71,22 +71,20 @@
     return G.filter(g => g.bars.length);
   }
 
-  // A round top for the scale, and its steps.
+  // The steps of the scale. Its top is the highest bar itself (0.40), not the
+  // round number above it: the chart is only as tall as what it shows.
   function scale(max) {
     if (max <= 0) return { top: 4, step: 1 };
     const raw = max / 3, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
-    return { top: Math.ceil(max * 1.08 / step) * step, step };
+    return { top: max, step: Math.max(1, step) };
   }
   const tick = (v) => (v >= 1000 ? (v / 1000).toLocaleString('en-AU', { maximumFractionDigits: 1 }) + 'k' : String(v));
 
   function draw() {
     const card = document.getElementById('kinds-card'), plot = document.getElementById('kinds-plot');
     if (!card || !plot) return;
-    const whole = document.getElementById('whole-card');
-    const wh = whole && !whole.hidden ? Math.round(whole.getBoundingClientRect().height) : 0;
     const d = K.data, W = plot.clientWidth;
     const phone = W < 600;
-    card.style.height = phone ? 'auto' : (wh > 200 ? wh : 380) + 'px';
     const note = document.getElementById('kinds-note');
     if (!d) { plot.innerHTML = '<div class="kinds-empty dim">Counting…</div>'; return; }
     const span = typeof timeRange === 'function' ? timeRange() : null;
@@ -94,7 +92,7 @@
     const sub = document.getElementById('kinds-sub');
     if (sub) sub.textContent = '— readings in ' + what + ', by owner, protocol, type, frequency and path';
     if (!d.readings && !d.copies && !d.failed) {
-      plot.style.height = phone ? '120px' : '';
+      plot.style.height = '120px';
       plot.innerHTML = '<div class="kinds-empty dim">' + (d.from === 'minutes' ? 'Nothing heard in ' + escX(what) + ' yet. The 30 min view counts from when the agent started.' : 'Nothing heard in ' + escX(what) + '.') + '</div>';
       if (note) note.textContent = '';
       return;
@@ -135,9 +133,11 @@
       plot.style.height = y + 'px';
       plot.innerHTML = '<svg width="' + W + '" height="' + y + '" font-family="' + escX(css('--font')) + '">' + s + '</svg>' + imgs;
     } else {
+      // Over the highest bar only its number, close under the card's heading; a
+      // "+1" on that bar rises into the heading's free space (the drawing is not clipped).
       plot.style.height = '';
-      const Hp = plot.clientHeight || 260;
-      const top = 22, bot = 64, left = 46, gap = 26;
+      const Hp = plot.clientHeight || 236;
+      const top = 16, bot = 64, left = 46, gap = 26;
       const nb = G.reduce((a, g) => a + g.bars.length, 0), bw = (W - left - gap * (G.length - 1) - 8) / nb;
       const Y = (v) => top + (Hp - top - bot) * (1 - v / sc.top);
       for (let t = 0; t <= sc.top + 1e-9; t += sc.step) s += '<line x1="' + left + '" x2="' + (W - 4) + '" y1="' + Y(t).toFixed(1) + '" y2="' + Y(t).toFixed(1) + '" stroke="' + css('--line') + '"/><text x="' + (left - 6) + '" y="' + (Y(t) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="' + css('--dim') + '">' + tick(t) + '</text>';
@@ -205,8 +205,7 @@
     const key = r && r.zoomed ? Math.round(r.t0) + '-' + Math.round(r.t1) : S.win;
     if (key !== K.key || Date.now() - K.at >= 30000) load(key !== K.key);
     else {
-      const w = document.getElementById('whole-card'), p = document.getElementById('kinds-plot');
-      const size = (p ? p.clientWidth : 0) + 'x' + (w && !w.hidden ? Math.round(w.getBoundingClientRect().height) : 0);
+      const p = document.getElementById('kinds-plot'), size = p ? p.clientWidth : 0;
       if (size !== K.drawnW) { K.drawnW = size; draw(); }
     }
   };

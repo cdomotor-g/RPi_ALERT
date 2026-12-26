@@ -1,0 +1,108 @@
+'use strict';
+// The grid of numbers at the top of the dashboard (web/grid.js) and the order
+// of the stations by the hour (web/hours.js).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const TopGrid = require('../web/grid');
+const StationHours = require('../web/hours');
+
+const NOW = Date.UTC(2026, 0, 5, 2, 30);
+function status(over) {
+  return Object.assign({ version: '9.8.7', release: { at: NOW - 86400000 }, counts: { readings: 1200, alert: 900, alert2: 300 },
+    meganet: { tokenSet: true, enabled: true, label: 'Test base', lastOkAt: NOW - 6000, lastError: '', queued: 0, waitingForClock: 0, accepted: 640 },
+    tokenRequest: {}, clock: { trusted: true, source: 'ntp' }, location: { source: 'manual' },
+    system: { tempC: 45.2, uptimeS: 90000, disk: { freeMb: 7900 }, power: {} } }, over);
+}
+const ext = (over) => Object.assign({ now: NOW, ago: (ms) => Math.round(ms / 1000) + ' s ago', day: () => '4 Jan 2026', receivers: [{ state: 'running' }, { state: 'running' }],
+  states: { ok: 'Updated', failed: 'Update failed' } }, over);
+const cell = (s, x, k) => TopGrid.cells(s, ext(x)).find(c => c.k === k);
+
+test('fourteen cells, in the same places whatever the state', () => {
+  const names = ['Flood-Net', 'Waiting to send', 'Stored in Flood-Net', 'Readings heard', 'ALERT', 'ALERT2', 'Receivers',
+    'Version', 'This Pi', 'Temperature', 'Power', 'Clock', 'Location', 'Also'];
+  assert.deepEqual(TopGrid.cells(status(), ext()).map(c => c.k), names);
+  // An agent that has barely started: no counts, no temperature, no location.
+  const bare = TopGrid.cells({}, {});
+  assert.deepEqual(bare.map(c => c.k), names);
+  for (const c of bare.concat(TopGrid.cells(status(), ext()))) { assert.ok(c.icon, c.k + ' has an icon'); assert.ok(c.tip, c.k); assert.ok(c.v != null && c.v !== '', c.k); }
+  // Every cell has something that moves its icon or makes it glow.
+  for (const c of TopGrid.cells(status(), ext())) assert.ok(c.n != null || c.pulse != null || c.turn != null, c.k + ' is animated');
+});
+
+test('Flood-Net: the state, the last post and the name it posts as in one cell', () => {
+  const c = cell(status(), {}, 'Flood-Net');
+  assert.deepEqual([c.v, c.side, c.sub, c.st], ['Sending', 'last post 6 s ago', 'as “Test base”', 'ok']);
+  const m = (o) => cell(status({ meganet: Object.assign(status().meganet, o) }), {}, 'Flood-Net');
+  assert.equal(m({ lastOkAt: NOW - 45 * 60000 }).st, 'warn');
+  assert.deepEqual([m({ tokenRefused: true }).v, m({ tokenRefused: true }).st], ['Refused', 'bad']);
+  assert.equal(m({ enabled: false }).v, 'Off');
+  assert.equal(m({ tokenSet: false }).v, 'No token');
+  const r = m({ lastError: 'could not reach it' });
+  assert.equal(r.v, 'Retrying');
+  assert.match(r.tip, /could not reach it/);
+  assert.match(cell(status({ tokenRequest: { state: 'pending', code: 'AB12' } }), {}, 'Flood-Net').sub, /AB12/);
+});
+
+test('Waiting to send: amber from 50, red from 500, and what waits for the clock', () => {
+  const w = (q, hold) => cell(status({ meganet: { queued: q, waitingForClock: hold || 0 } }), {}, 'Waiting to send');
+  assert.deepEqual([w(0).v, w(0).st, w(0).sub], ['0', 'ok', 'nothing waiting']);
+  assert.deepEqual([w(29).st, w(29).sub], ['ok', 'kept here until Flood-Net takes them']);
+  assert.equal(w(50).st, 'warn');
+  assert.equal(w(480, 20).st, 'bad');
+  assert.match(w(480, 20).side, /20 wait for the clock/);
+});
+
+test('Version: the release, its date, the newest, how updates arrive and the last one, in one cell', () => {
+  const upd = { available: true, auto: true, last: { state: 'ok', at: (NOW - 7200000) / 1000, message: 'done' } };
+  const c = cell(status(), { upd, newest: { version: '9.8.7', newer: false }, authed: true }, 'Version');
+  assert.deepEqual([c.v, c.side, c.sub, c.st], ['9.8.7', 'released 4 Jan 2026', 'the newest · installs nightly · updated 7200 s ago', 'ok']);
+  const n = cell(status(), { upd: { available: true, auto: false }, newest: { version: '9.9.0', newer: true }, authed: true }, 'Version');
+  assert.equal(n.st, 'warn');
+  assert.equal(n.sub, '9.9.0 is out · installed by hand');
+  const f = cell(status(), { upd: Object.assign({}, upd, { last: { state: 'rolled-back', at: NOW / 1000 - 60, message: 'did not answer' } }), authed: true }, 'Version');
+  assert.equal(f.st, 'bad');
+  assert.match(f.sub, /last one failed/);
+  assert.match(f.tip, /did not answer/);
+  // Nobody logged in: it says so, and does not claim to be the newest.
+  assert.equal(cell(status({ release: null }), {}, 'Version').sub, 'log in to check for a newer one');
+  assert.equal(cell(status({ release: null }), {}, 'Version').side, 'release date not known yet');
+});
+
+test('the Pi: temperature, power, disk, clock, location and anything else', () => {
+  const sys = (o) => status({ system: Object.assign(status().system, o) });
+  assert.equal(cell(sys({ tempC: 66 }), {}, 'Temperature').st, 'warn');
+  assert.equal(cell(sys({ tempC: 76 }), {}, 'Temperature').st, 'bad');
+  assert.equal(cell(sys({ power: { underVoltageNow: true } }), {}, 'Power').st, 'bad');
+  assert.equal(cell(sys({ power: { throttledSinceBoot: true } }), {}, 'Power').st, 'warn');
+  assert.equal(cell(sys({ disk: { freeMb: 400 } }), {}, 'This Pi').st, 'warn');
+  assert.match(cell(status(), {}, 'This Pi').sub, /7\.7 GB free/);
+  assert.equal(cell(status({ clock: { trusted: false } }), {}, 'Clock').v, 'Not set yet');
+  assert.match(cell(status(), {}, 'Clock').sub, /ntp/);
+  assert.equal(cell(status({ location: { source: 'none' } }), {}, 'Location').st, 'warn');
+  assert.equal(cell(status(), {}, 'Also').v, 'Nothing else');
+  const a = cell(status({ hotspot: { active: true, ssid: 'Test', clients: 2 }, clock: { trusted: true, source: 'ntp', gpsNote: 'too far out' } }), {}, 'Also');
+  assert.equal(a.st, 'warn');
+  assert.equal(a.v, 'GPS time not used');
+  assert.match(a.sub, /Hotspot Test · 2 on it/);
+  assert.equal(cell(status(), { receivers: [{ state: 'running' }, { state: 'unplugged' }] }, 'Receivers').sub, '1 not receiving');
+});
+
+test('stations by the hour: regular ones gone quiet first, in half the rows at most, then the busiest', () => {
+  const st = (name, hours, quiet) => ({ name, quiet: !!quiet, spark: Array.from({ length: 24 }, (_, i) => [i, hours[i] || 0, null]) });
+  const every = (n, upTo) => Array.from({ length: upTo == null ? 24 : upTo }, () => n);
+  const list = [st('busy', every(9)), st('steady', every(1)), st('gone', every(2, 18), true), st('gone sooner', every(2, 8), true),
+    st('rare', [1], true), st('last week', [], true)];
+  const o = StationHours.order(list, 20);
+  assert.deepEqual(o.rows.map(s => s.name), ['gone', 'gone sooner', 'busy', 'steady', 'rare']);
+  assert.deepEqual([o.quiet, o.quietAll], [2, 2]);
+  // Room for two rows: one quiet station at the top; the other is still further down.
+  const t = StationHours.order(list, 2);
+  assert.deepEqual(t.rows.map(s => s.name), ['gone', 'busy', 'steady', 'gone sooner', 'rare']);
+  assert.deepEqual([t.quiet, t.quietAll], [1, 2]);
+  assert.deepEqual(StationHours.order(null, 20).rows, []);
+});
+
+test('stations by the hour: stronger for more', () => {
+  assert.deepEqual([0, 1, 2, 4, 5, 9, 10, 24, 25, 900].map(StationHours.level), [0, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+});

@@ -4,7 +4,8 @@
 //   - the stations named on the waterfall, where each burst landed;
 //   - the station board: who is heard, how often, their signal, how they came;
 //   - stations expected nearby but not heard;
-//   - Flood-Net and the software, at a glance;
+//   - the grid of numbers at the top of every page (what each cell says: web/grid.js);
+//   - the stations heard, by the hour (web/hours.js);
 //   - how many bursts each channel reads;
 //   - each receiver's noise floor across the day.
 
@@ -131,7 +132,7 @@ async function loadHeard(force) {
   if (!force && Date.now() - heardAt < 20000) return;
   heardAt = Date.now();
   try { S.heard = await api('/api/heard'); } catch (_) { return; }
-  renderBoard(); renderExpected(); renderPaths();
+  renderBoard(); renderExpected(); renderPaths(); renderHours();
 }
 
 // A path in words: 'direct', 'through X', 'straight or through X'.
@@ -277,7 +278,7 @@ function renderPaths() {
     : '<p class="dim small">Once stations are heard, the way each one reaches this Pi shows here.</p>');
 }
 
-// ── Flood-Net and the software, at a glance ─────────────────────────────────
+// ── the grid of numbers ─────────────────────────────────
 
 S.newest = null;
 let newestAt = 0;
@@ -289,7 +290,7 @@ async function checkNewest() {
     const m = /Release (\S+) is available/.exec(r.message || '');
     S.newest = m ? { version: m[1], newer: true } : /latest release/.test(r.message || '') ? { version: r.version, newer: false } : null;
   } catch (_) {}
-  renderGlance();
+  renderGrid();
 }
 S.upd = null;
 let updAt = 0;
@@ -298,15 +299,8 @@ async function loadUpd() {
   if (!S.status || !(S.status.auth && S.status.auth.authed) || Date.now() - updAt < 60000) return;
   updAt = Date.now();
   try { S.upd = await api('/api/system/update'); } catch (_) {}
-  renderGlance();
+  renderGrid();
 }
-
-function tileHtml(k, v, sub, cls, tip) {
-  return '<div class="stat' + (cls ? ' ' + cls : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><div class="v">' + v + '</div><div class="k">' + esc(k) + '</div>'
-    + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>';
-}
-
-// ── number cards (0.38): an icon in the top right of each, and a glow when a count goes up ──
 
 // Each icon is a small line drawing in the card's own colour; Flood-Net's is its mark.
 const CARD_ICONS = {
@@ -319,7 +313,10 @@ const CARD_ICONS = {
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
   chip: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5" rx=".6"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21"/>',
   release: '<path d="M3.5 8 12 3.5 20.5 8v8L12 20.5 3.5 16z"/><path d="M3.5 8 12 12.5 20.5 8M12 12.5v8"/>',
-  updates: '<path d="M19.5 12a7.5 7.5 0 0 1-13 5.1M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.8 3.6v3.5h-3.5M6.2 20.4v-3.5h3.5"/>',
+  temp: '<path d="M14 13.6V5.5a2.5 2.5 0 0 0-5 0v8.1a4.5 4.5 0 1 0 5 0z"/><path d="M11.5 8.5v7.5"/><circle cx="11.5" cy="17.2" r="1.4" fill="currentColor"/><path d="M17.5 5.5h3M17.5 9h2M17.5 12.5h3"/>',
+  power: '<path d="M13 2.8 5.5 13.5H11l-1 7.7 7.5-10.7H12z"/>',
+  pin: '<path d="M12 21c4.6-5 6.8-8.6 6.8-11.4a6.8 6.8 0 0 0-13.6 0C5.2 12.4 7.4 16 12 21z"/><circle cx="12" cy="9.6" r="2.4"/>',
+  also: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4M12 5V3"/>',
 };
 function cardIcon(name) {
   if (name === 'floodnet') return '<img src="floodnet.svg" alt="">';
@@ -339,85 +336,139 @@ function flare(el, cls, html) {
   el.appendChild(f);
 }
 
-// Number cards kept in place: built once, then only the words that change are
-// written, so a glow is not cut short by the next refresh. Each card:
-// { k, v (HTML), sub (HTML), cls, tip, icon, n (a count: it glows when it rises),
-//   pulse (any change in it pulses the icon) }.
-function numberCards(box, cards) {
-  if (!box) return;
-  // Glow only for a rise seen while watching: not after the browser tab was
-  // hidden, nor when coming back to the overview after a while away.
-  const fresh = !document.hidden && box.offsetParent !== null && Date.now() - (Number(box.dataset.at) || 0) < 20000;
-  box.dataset.at = Date.now();
-  const keyOf = (c) => c.k;
-  if (box.dataset.keys !== cards.map(keyOf).join('|')) {
-    box.innerHTML = cards.map(c => '<div class="stat" data-k="' + esc(c.k) + '"><span class="si"></span><div class="v"></div><div class="k"></div><div class="sub"></div></div>').join('');
-    box.dataset.keys = cards.map(keyOf).join('|');
+// The cells kept in place: built once, then only the words that change are
+// written, so a glow is not cut short by the next refresh. A cell is what
+// TopGrid.cells() gives.
+function gridCells(box, cells) {
+  // Glow only for a change seen while watching: not after the browser tab was
+  // hidden, nor when it comes back after a while away.
+  const now = Date.now(), fresh = !document.hidden && now - (Number(box.dataset.at) || 0) < 20000;
+  box.dataset.at = now;
+  if (box.children.length !== cells.length) {
+    box.innerHTML = cells.map(c => '<div class="stat" data-k="' + esc(c.k) + '"><div class="k"></div><span class="si"></span><div class="v"></div><div class="sub"></div></div>').join('');
   }
-  cards.forEach((c, i) => {
-    const el = box.children[i];
-    const cls = 'stat' + (c.cls ? ' ' + c.cls : '') + (c.icon ? ' has-icon' : '');
+  cells.forEach((c, i) => {
+    const el = box.children[i], si = $('.si', el);
+    const cls = 'stat' + (c.st ? ' ' + c.st : '') + (c.cls ? ' ' + c.cls : '') + (c.long ? ' long' : '');
     if (el.className !== cls) el.className = cls;
-    if ((c.tip || '') !== (el.getAttribute('title') || '')) { if (c.tip) el.setAttribute('title', c.tip); else el.removeAttribute('title'); }
-    setHtml(el.querySelector('.si'), c.icon ? cardIcon(c.icon) : '');
-    setHtml(el.querySelector('.v'), c.v);
-    setHtml(el.querySelector('.k'), esc(c.k));
-    const sub = el.querySelector('.sub');
-    setHtml(sub, c.sub || ''); sub.hidden = !c.sub;
-    if (typeof c.n === 'number' && Number.isFinite(c.n)) {
-      const was = el.dataset.n != null ? Number(el.dataset.n) : null;
-      if (fresh && was != null && c.n > was) {
-        flare(el, 'sglow');
-        flare(el, 'splus', '+' + (c.n - was).toLocaleString('en-AU'));
-      }
-      el.dataset.n = c.n;
+    if ((c.tip || '') !== (el.getAttribute('title') || '')) el.setAttribute('title', c.tip || '');
+    setHtml(si, cardIcon(c.icon));
+    setHtml($('.k', el), esc(c.k));
+    setHtml($('.v', el), esc(c.v) + (c.side ? ' <small>' + esc(c.side) + '</small>' : ''));
+    setHtml($('.sub', el), String(c.sub || '').split(' · ').map(t => '<span>' + esc(t) + '</span>').join(' · '));
+    // was(name, v): what this cell held the last time, if that is news now.
+    const was = (name, v) => { const o = el.dataset[name]; el.dataset[name] = String(v); return fresh && o != null && o !== String(v) ? o : null; };
+    if (c.n != null) {
+      const o = was('n', c.n);
+      if (o != null && c.n > Number(o)) { flare(el, 'sglow'); flare(el, 'splus', '+' + (c.n - Number(o)).toLocaleString('en-AU')); }
     }
-    if (c.pulse != null) {
-      const was = el.dataset.p;
-      if (fresh && was != null && was !== String(c.pulse)) flare(el.querySelector('.si'), 'spulse');
-      el.dataset.p = String(c.pulse);
+    if (c.turn != null) {
+      const o = was('t', c.turn), svg = si.firstElementChild;
+      if (o != null && c.turn < Number(o) && svg) { svg.classList.remove('sturn'); void svg.getBoundingClientRect(); svg.classList.add('sturn'); }
     }
+    // A cell that rarely changes rings once a minute as well, one after the
+    // other across the grid: it is being kept up to date.
+    if (c.pulse != null && was('p', c.pulse === 'minute' ? c.v + '|' + Math.floor((now / 1000 - i * 3) / 60) : c.pulse) != null) flare(si, 'spulse');
   });
 }
 
-function renderGlance() {
-  const box = $('#glance'), s = S.status;
+function renderGrid() {
+  const box = $('#strip'), s = S.status;
   if (!box || !s) return;
   loadUpd(); checkNewest();
-  const m = s.meganet, tr = s.tokenRequest || {};
-  const [word, cls] = tr.state === 'pending' ? ['Waiting', 'warn'] : !m.tokenSet ? ['No token', 'warn'] : m.tokenRefused ? ['Refused', 'bad']
-    : !m.enabled ? ['Off', 'warn'] : m.lastError ? ['Retrying', 'warn'] : ['Sending', 'ok'];
-  const waiting = (m.queued || 0) + (m.waitingForClock || 0);
-  const u = S.upd, l = u && u.last, failed = l && (l.state === 'failed' || l.state === 'rolled-back');
-  const nw = S.newest;
-  // The release this Pi runs and the day it came out (GitHub's date for it,
-  // lib/release.js), shown to a viewer who has not logged in too; under it
-  // how updates arrive and how the last one went.
-  const rel = s.release && s.release.at ? new Date(s.release.at) : null;
-  const relDay = rel ? rel.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
-  const how = u && u.available ? (u.auto ? 'nightly' : 'by hand') : '';
-  const lastUp = failed ? '<span class="bad-t">last one failed ' + esc(ago(Date.now() - l.at * 1000)) + '</span>'
-    : l ? esc((UPDATE_STATES[l.state] || l.state).toLowerCase() + ' ' + ago(Date.now() - l.at * 1000)) : '';
-  // Waiting to send: amber from 50 readings kept here (about two minutes of a
-  // busy network), red from 500 (Flood-Net out of reach for a while).
-  const wcls = waiting >= 500 ? 'bad' : waiting >= 50 ? 'warn' : '';
-  numberCards(box, [
-    { k: 'Flood-Net', v: esc(word), sub: m.label ? esc('as “' + m.label + '”') : '', cls, tip: m.lastError || '', icon: 'send', pulse: m.lastOkAt || 0 },
-    { k: 'Waiting to send', v: esc(waiting), sub: waiting ? 'kept here until Flood-Net takes them' : 'nothing waiting', cls: wcls, icon: 'wait',
-      tip: 'Readings kept on this Pi that have not reached Flood-Net yet. Amber from 50, red from 500.' },
-    { k: 'Last post', v: m.lastOkAt ? esc(ago(Date.now() - m.lastOkAt).replace(' ago', '')) : '—', sub: m.lastOkAt ? 'ago' : 'none yet',
-      cls: m.lastOkAt && Date.now() - m.lastOkAt > 30 * MIN && m.enabled ? 'warn' : '', icon: 'clock' },
-    { k: 'This Pi runs', v: esc(s.version || '—'), sub: 'RPi ALERT', icon: 'chip' },
-    { k: 'Newest release', v: nw ? esc(nw.version) : '—', sub: nw ? (nw.newer ? '<span class="warn-t">an update is waiting</span>' : 'this Pi is up to date') : 'checked when you are logged in',
-      cls: nw && nw.newer ? 'warn' : '', icon: 'release' },
-    { k: 'Updates', v: esc(s.version || '—'),
-      sub: (relDay ? 'released <span class="nw">' + esc(relDay) + '</span>' : 'release date not known yet')
-        + (how || lastUp ? '<br>' + [how, lastUp && '<span class="nw">' + lastUp + '</span>'].filter(Boolean).join(' · ') : ''),
-      cls: failed ? 'bad' : '', icon: 'updates',
-      tip: (failed ? l.message + '\n' : '') + 'The firmware release this Pi runs' + (rel ? ', released ' + rel.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) + ' (the release\'s own date, not the day it was installed here)' : '')
-        + (how ? '. Updates install ' + (u.auto ? 'by themselves overnight' : 'when somebody asks for them') + '.' : '.') },
-  ]);
+  gridCells(box, TopGrid.cells(s, { upd: S.upd, newest: S.newest, authed: !!(s.auth && s.auth.authed), receivers: receivers().filter(d => d.kind !== 'gps'),
+    burstT: S.bursts.length ? S.bursts[0].t : 0, now: Date.now(), ago, states: UPDATE_STATES,
+    day: (t) => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) }));
 }
+
+// ── the stations heard, by the hour ─────────────────────────────────────────
+
+// Every station has a row; the canvas is only as big as the box, and draws the
+// rows scrolled to. Drawn again when the list is fetched (every 20 s), when
+// the box changes size and when it is scrolled, not every refresh.
+const HRS = { rowH: KIOSK ? 18 : 16, head: 18, order: null, from: null, at: null };
+const HRS_ALPHA = [0, 0.22, 0.4, 0.6, 0.8, 1];
+
+function hoursLayout(box) {
+  const W = box.clientWidth, name = Math.min(210, Math.max(104, W * 0.27)), side = W < 420 ? 40 : 74;
+  return { W, H: box.clientHeight, name, side, cw: (W - name - side) / 24 };
+}
+
+function renderHours() {
+  const card = $('#hrs'), box = $('#hrs-box'), h = S.heard;
+  if (!card || !h || S.tab !== 'dash') return;
+  const some = (h.stations || []).some(s => StationHours.total(s) > 0);
+  card.hidden = !some;
+  if (!some) return;
+  const L = hoursLayout(box), fit = Math.floor((L.H - HRS.head) / HRS.rowH), size = L.W + 'x' + L.H;
+  if (HRS.from === h && HRS.size === size) return;
+  HRS.from = h; HRS.size = size;
+  const o = HRS.order = StationHours.order(h.stations, fit);
+  setHtml($('#hrs-sub'), '— last 24 h' + (o.quietAll ? ' · <span class="warn-t" title="Stations heard in ' + StationHours.REGULAR_HOURS + ' or more of the day\'s hours, now silent for three of their usual gaps and two hours at least">' + o.quietAll + ' gone quiet</span>' : '') + (o.rows.length > fit ? ' · scroll for all ' + o.rows.length.toLocaleString('en-AU') : ''));
+  setHtml($('#hrs-key'), 'readings an hour ' + StationHours.STEPS.map((n, i) => '<i style="--a:' + HRS_ALPHA[i + 1] * 100 + '%"></i>' + n + (i === StationHours.STEPS.length - 1 ? '+' : '')).join(' '));
+  $('#hrs-len').style.height = Math.max(0, o.rows.length * HRS.rowH + HRS.head - L.H) + 'px';
+  drawHours();
+}
+
+function drawHours() {
+  const box = $('#hrs-box'), c = $('#hrs-c'), o = HRS.order;
+  if (!o || !o.rows.length) return;
+  const L = hoursLayout(box), dpr = window.devicePixelRatio || 1, css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
+  const w = Math.round(L.W * dpr), ht = Math.round(L.H * dpr);
+  if (c.width !== w || c.height !== ht) { c.width = w; c.height = ht; c.style.width = L.W + 'px'; c.style.height = L.H + 'px'; }
+  const g = c.getContext('2d'), text = v('--text'), dim = v('--dim'), warn = v('--warn'), now = Date.now(), rh = HRS.rowH;
+  const cols = HRS_ALPHA.map(a => Charts.alpha('--accent', a)), none = v('--line'), small = (KIOSK ? 12 : 11) + 'px ' + v('--font'), font = (KIOSK ? 13 : 12) + 'px ' + v('--font');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, L.W, L.H);
+  g.textBaseline = 'middle';
+  const first = Math.floor(box.scrollTop / rh), off = box.scrollTop - first * rh;
+  g.save(); g.beginPath(); g.rect(0, HRS.head, L.W, L.H - HRS.head); g.clip();
+  for (let i = first; i < o.rows.length; i++) {
+    const s = o.rows[i], y = HRS.head + (i - first) * rh - off;
+    if (y > L.H) break;
+    const cy = y + rh / 2, quiet = !!s.quiet;
+    g.font = font; g.textAlign = 'left'; g.fillStyle = quiet ? warn : text;
+    let nm = s.name || 'address ' + s.aids[0];
+    if (g.measureText(nm).width > L.name - 8) { while (nm.length > 3 && g.measureText(nm + '…').width > L.name - 8) nm = nm.slice(0, -1); nm = nm.trimEnd() + '…'; }
+    g.fillText(nm, 0, cy);
+    s.spark.forEach((hr, j) => {
+      const l = StationHours.level(hr[1]);
+      g.fillStyle = l ? cols[l] : none;
+      const x = L.name + j * L.cw, sw = Math.max(1, L.cw - 2), sh = rh - 3;
+      if (l) g.fillRect(x, y + 1.5, sw, sh); else g.fillRect(x + sw / 2 - 1.5, cy - 1.5, 3, 3);
+    });
+    g.font = small; g.textAlign = 'right'; g.fillStyle = quiet ? warn : dim;
+    const gone = ago(now - s.last).replace(' ago', '');
+    g.fillText(quiet ? (L.side > 60 ? 'quiet ' + gone : gone) : StationHours.total(s).toLocaleString('en-AU'), L.W - 2, cy);
+    // Between the quiet ones and the rest.
+    if (i === o.quiet && o.quiet) { g.fillStyle = dim; g.fillRect(0, y - 0.5, L.W, 1); }
+  }
+  g.restore();
+  // The hours, along the top; the last is the one under way.
+  const spark = o.rows[0].spark, every = L.cw * 3 < 44 ? 6 : 3, hour = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric' });
+  g.font = small; g.fillStyle = dim; g.textAlign = 'center';
+  spark.forEach((hr, j) => { if (j % every === every - 1 && j < 23) g.fillText(hour(hr[0]), L.name + (j + 0.5) * L.cw, HRS.head / 2 - 1); });
+  g.fillText('now', L.name + 23.5 * L.cw, HRS.head / 2 - 1);
+  g.textAlign = 'left'; g.fillText(!o.quiet ? 'busiest first' : L.name < 150 ? 'quiet first' : 'gone quiet, then busiest', 0, HRS.head / 2 - 1);
+  if (L.side > 60) { g.textAlign = 'right'; g.fillText('readings', L.W - 2, HRS.head / 2 - 1); }
+}
+
+(function () {
+  const box = $('#hrs-box');
+  let raf = 0;
+  box.addEventListener('scroll', () => { Charts.hideTip(); if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawHours(); }); }, { passive: true });
+  box.addEventListener('pointermove', (e) => {
+    const o = HRS.order, r = box.getBoundingClientRect(), y = e.clientY - r.top - HRS.head, L = hoursLayout(box);
+    const s = o && y >= 0 ? o.rows[Math.floor((y + box.scrollTop) / HRS.rowH)] : null;
+    if (!s) { Charts.hideTip(); return; }
+    const j = Math.floor((e.clientX - r.left - L.name) / L.cw), hr = j >= 0 && s.spark[j];
+    Charts.showTip(e.clientX, e.clientY, (s.name || 'Unknown station') + ' (' + s.aids.join(', ') + ') · '
+      + (hr ? Charts.hhmm(hr[0]) + ' to ' + Charts.hhmm(hr[0] + HOUR_MS) + ' · ' + (hr[1] || 'no') + ' reading' + (hr[1] === 1 ? '' : 's') + (hr[2] != null ? ' · signal ' + Math.round(hr[2]) + ' dB' : '')
+        : StationHours.total(s).toLocaleString('en-AU') + ' readings in the day')
+      + ' · last heard ' + ago(Date.now() - s.last) + (s.quiet && s.gapMs ? ', usually every ' + spanText(s.gapMs) : ''));
+  });
+  box.addEventListener('pointerleave', () => Charts.hideTip());
+})();
 
 // ── how many bursts each channel reads ──────────────────────────────────────
 
@@ -490,5 +541,5 @@ function renderNoise() {
 
 function renderOverviewExtras() {
   if (S.tab !== 'dash') return;
-  renderWfNow(); renderReadRate(); renderNoise(); loadHeard();
+  renderWfNow(); renderReadRate(); renderNoise(); loadHeard(); renderHours();
 }

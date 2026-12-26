@@ -120,48 +120,6 @@ function keyedRows(box, items, o) {
 
 // ── header ──────────────────────────────────────────────────────────────────
 
-// The strip under the header (0.27): how this base station is doing, eight
-// tiles in the same places every time, so a change never moves the others.
-// Each tile: [what it is, what it reads now, ok/warn/bad/'' (no news), what it means].
-function renderStrip(s) {
-  const box = $('#strip');
-  if (!box) return;
-  const m = s.meganet, tr = s.tokenRequest || {}, sy = s.system, p = sy.power || null, L = s.location, tiles = [];
-  let fn;
-  if (tr.state === 'pending') fn = ['warn', 'waiting for approval · ' + tr.code];
-  else if (!m.tokenSet) fn = ['warn', 'no token'];
-  else if (m.tokenRefused) fn = ['bad', 'token refused'];
-  else if (!m.enabled) fn = ['warn', 'sending off'];
-  else if (m.lastError) fn = ['warn', 'retrying'];
-  else fn = ['ok', (m.label || 'sending') + (m.lastOkAt ? ' · ' + ago(Date.now() - m.lastOkAt) : '')];
-  tiles.push(['Flood-Net', fn[1], fn[0], 'Whether readings are reaching Flood-Net, and when the last one was taken.']);
-  const q = (m.queued || 0) + (m.waitingForClock || 0);
-  tiles.push(['Waiting to send', q ? q + (m.waitingForClock ? ' (' + m.waitingForClock + ' wait for the clock)' : '') : 'none', q ? 'warn' : 'ok',
-    'Readings kept here that have not reached Flood-Net yet. They are sent once it can be reached, and once the clock is set.']);
-  tiles.push(['Clock', s.clock.trusted ? s.clock.source : 'not set yet', s.clock.trusted ? 'ok' : 'warn',
-    'Where this Pi gets the time from. Readings wait until the time is trusted.' + (s.clock.gpsNote ? ' GPS time not used: ' + s.clock.gpsNote : '')]);
-  tiles.push(['Location', L.source === 'gps' ? 'GPS fix' : L.source === 'none' ? 'none' : L.source, L.source === 'none' ? 'warn' : 'ok',
-    'Where this base station says it is: from its GPS, or set by hand.']);
-  const t = sy.tempC;
-  tiles.push(['Temperature', t != null ? t + ' °C' : 'not reported', t == null ? '' : t > 75 ? 'bad' : t > 65 ? 'warn' : 'ok',
-    'The Pi\'s own chip. Above 65 °C is warm; at 80 °C it slows itself down to cool off.']);
-  const pw = !p ? ['', 'not reported'] : p.underVoltageNow ? ['bad', 'under-voltage now'] : p.throttledNow ? ['bad', 'slowed down now']
-    : p.underVoltageSinceBoot ? ['warn', 'low since boot'] : p.throttledSinceBoot ? ['warn', 'slowed since boot'] : ['ok', 'fine since boot'];
-  tiles.push(['Power', pw[1], pw[0], 'Whether the power supply has dropped too low (under-voltage), or the Pi has slowed itself down, since it last started.']);
-  const free = sy.disk ? (sy.disk.freeMb >= 1024 ? (sy.disk.freeMb / 1024).toFixed(1) + ' GB' : sy.disk.freeMb + ' MB') + ' free' : '';
-  tiles.push(['This Pi', 'up ' + ago(sy.uptimeS * 1000).replace(' ago', '') + (free ? ' · ' + free : ''), sy.disk && sy.disk.freeMb < 500 ? 'warn' : '',
-    'How long since the Pi last started, and the room left on its SD card.']);
-  const also = [];
-  if (s.remote && s.remote.watch && s.remote.state === 'ok') also.push(['ok', 'an administrator is looking']);
-  if (s.hotspot && s.hotspot.active) also.push(['ok', 'hotspot ' + s.hotspot.ssid + (s.hotspot.clients ? ' · ' + s.hotspot.clients + ' on it' : '')]);
-  if (s.survey && s.survey.state === 'running') also.push(['ok', 'surveying ' + s.survey.name + ' · ' + s.survey.addresses + ' heard']);
-  else if (s.survey && s.survey.state === 'armed') also.push(['warn', 'survey at next power-up']);
-  if (s.clock.gpsNote) also.push(['warn', 'GPS time not used']);
-  tiles.push(['Also', also.length ? also.map(x => x[1]).join(' · ') : 'nothing else', also.some(x => x[0] === 'warn') ? 'warn' : '',
-    'Anything else going on: an administrator watching from Flood-Net, the hotspot, or a survey.']);
-  setHtml(box, tiles.map(([k, v, c, why]) => '<div class="tile ' + c + '" title="' + esc(why) + '"><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '</span></div>').join(''));
-}
-
 function renderHeader() {
   const s = S.status;
   if (!s) return;
@@ -169,7 +127,6 @@ function renderHeader() {
   const addr = (s.system.addresses || []).map(a => a.address).join(' · ');
   $('#host').textContent = s.system.hostname + '.local' + (addr ? ' · ' + addr : '') + ' · ' + (s.system.model || '');
   const m = s.meganet, tr = s.tokenRequest || {};
-  renderStrip(s);
 
   const banners = [];
   const ask = '<button type="button" data-act="token-request"' + (tr.state === 'asking' ? ' disabled' : '') + '>Request a token</button>';
@@ -301,20 +258,6 @@ function receivers() {
     } else out.push(d);
   }
   return out;
-}
-
-function renderStats() {
-  const s = S.status;
-  if (!s) return;
-  const m = s.meganet;
-  const rx = receivers().filter(d => d.kind !== 'gps');
-  numberCards($('#stats'), [
-    { k: 'Readings heard', v: esc(s.counts.readings), n: s.counts.readings, icon: 'heard' },
-    { k: 'ALERT', v: esc(s.counts.alert || 0), n: s.counts.alert || 0, icon: 'alert', cls: 'i-alert' },
-    { k: 'ALERT2', v: esc(s.counts.alert2 || 0), n: s.counts.alert2 || 0, icon: 'alert2', cls: 'i-alert2' },
-    { k: 'Stored in Flood-Net', v: esc(m.accepted), n: Number(m.accepted) || 0, icon: 'floodnet' },
-    { k: 'Receivers receiving', v: esc(rx.filter(d => d.state === 'running').length + ' / ' + rx.length), icon: 'rx' },
-  ]);
 }
 
 // Why a stick's channel is not decoded (web/sdr-plan.js), in a few words.
@@ -2304,8 +2247,8 @@ async function refresh() {
     if (S.version && S.status.version && S.status.version !== S.version && newVersion(S.status.version)) return;
     S.version = S.version || S.status.version;
     collectSpectra();
-    renderHeader(); renderStats(); renderFlood(); renderFoldSums(); renderRemote();
-    if (typeof renderGlance === 'function') renderGlance();
+    renderHeader(); renderFlood(); renderFoldSums(); renderRemote();
+    if (typeof renderGrid === 'function') renderGrid();
     renderCharts();
     if (S.tab === 'survey') loadSurvey();
     if (S.config) { if (foldOpen('ports')) renderPortOverrides(); if (foldOpen('sdr')) sdrRender(); if (foldOpen('hotspot')) renderHotspot(); }

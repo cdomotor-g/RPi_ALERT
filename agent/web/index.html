@@ -30,9 +30,10 @@
 <div id="reload-note" class="reload-note" role="status" hidden>RPi ALERT <b id="reload-v"></b> is installed. This page reloads itself once you have finished here.
   <button type="button" class="small" id="reload-now">Reload now</button></div>
 
-<!-- How this base station is doing, at a glance: the same tiles in the same
-     places every time, so nothing jumps about (app.js renderStrip). -->
-<div class="strip" id="strip" aria-live="polite" aria-label="How this base station is doing"></div>
+<!-- The numbers, on every tab: whether readings reach Flood-Net, what has been
+     heard, and how this base station is doing. One grid, its cells in the same
+     places every time (web/grid.js says what each reads, web/board.js draws it). -->
+<div class="strip" id="strip" role="group" aria-label="This base station in numbers"></div>
 
 <div id="banner" class="banner" hidden></div>
 
@@ -102,12 +103,13 @@
       <canvas id="pi-c" class="chart pi-plot" aria-label="This Pi's temperature, load and memory, and the packets that came in"></canvas>
       <canvas id="pi-brush" class="chart pi-brush" aria-label="The last day: drag on it to pick a stretch"></canvas>
       <div class="dim small" id="pi-note"></div>
+      <!-- Stations, by the hour (web/hours.js, drawn by web/board.js): always the last day. -->
+      <div class="hrs" id="hrs" hidden>
+        <div class="hrs-h"><b>Stations, by the hour</b> <span class="dim small" id="hrs-sub"></span>
+          <span class="hrs-key dim small" id="hrs-key"></span></div>
+        <div class="hrs-box" id="hrs-box" tabindex="0" aria-label="Readings heard from each station, each hour of the last day. Scroll for every station."><canvas id="hrs-c"></canvas><div id="hrs-len"></div></div>
+      </div>
     </div>
-
-    <!-- The counts, then each receiver. -->
-    <div class="stats" id="stats"></div>
-    <!-- Flood-Net and the software at a glance (web/board.js). -->
-    <div class="stats glance" id="glance" aria-label="Flood-Net and the software at a glance"></div>
     </div>
     </div>
 
@@ -655,6 +657,8 @@
 <script src="timeplot.js"></script>
 <script src="sdr-settings.js"></script>
 <script src="terminal.js"></script>
+<script src="grid.js"></script>
+<script src="hours.js"></script>
 <script src="app.js"></script>
 <script src="board.js"></script>
 <script src="kinds.js"></script>

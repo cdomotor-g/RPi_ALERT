@@ -49,10 +49,6 @@ main { padding: 12px 16px 24px; max-width: 1400px; margin: 0 auto; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 14px; }
 .grid2 > .card { margin-bottom: 0; }
 .grid2 { margin-bottom: 14px; }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
-.stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
-.stat .v { font-size: 1.6em; font-weight: 650; font-variant-numeric: tabular-nums; }
-.stat .k { color: var(--dim); font-size: .82em; }
 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -307,16 +303,13 @@ pre.log { background: var(--bg); border: 1px solid var(--line); border-radius: 8
   table.bursts tr.none td { grid-column: 1 / -1; }
 }
 
-/* ── 0.25.0: the waterfall's names, the station board, the glance tiles,
+/* ── 0.25.0: the waterfall's names, the station board,
    the read rate and the noise floor (web/board.js) ─────────────────────── */
 .wf-now { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; }
 .wf-now-h { color: var(--dim); }
 .wf-st { background: var(--panel2); border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
 .wf-now { margin: 6px 0 0; }
 .wf-now .seg button { padding: 2px 9px; }
-.glance .stat .v { font-size: 1.3em; }
-.stat .sub { color: var(--dim); font-size: .78em; margin-top: 2px; }
-.stat.ok { border-left: 4px solid var(--ok); } .stat.warn { border-left: 4px solid var(--warn); } .stat.bad { border-left: 4px solid var(--bad); }
 table.board td { vertical-align: middle; }
 table.board tr.board-row { cursor: pointer; }
 table.board tr.board-row:hover td, table.board tr.board-row.open td { background: var(--panel2); }
@@ -344,40 +337,17 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .term { height: min(70vh, 640px); background: #0b0f14; border-radius: 6px; padding: 6px; margin-top: 8px; }
 .kiosk .term { height: 72vh; }
 
-/* ── 0.27.0: layout B. A strip of tiles for the status, the radio first with a
+/* ── 0.27.0: layout B. The radio first with a
    close-up of the monitored channels, and one chart for this Pi. ── */
-.strip { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); background: var(--panel); border: 1px solid var(--line);
-  border-radius: var(--radius); margin: 12px max(16px, calc((100% - 1368px) / 2)) 0; }
-.kiosk .strip { margin-left: max(16px, calc((100% - 1848px) / 2)); margin-right: max(16px, calc((100% - 1848px) / 2)); }
-.strip .tile { padding: 7px 12px; border-right: 1px solid var(--line); min-width: 0; }
-.strip .tile:last-child { border-right: 0; }
-.strip .k { color: var(--dim); font-size: .76em; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.strip .k::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
-.strip .ok .k::before { background: var(--ok); } .strip .warn .k::before { background: var(--warn); } .strip .bad .k::before { background: var(--bad); }
-.strip .v { display: block; font-size: .92em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.strip .bad .v { color: var(--bad); }
-@media (max-width: 1100px) {
-  .strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .strip .tile:nth-child(4n) { border-right: 0; }
-  .strip .tile:nth-child(-n+4) { border-bottom: 1px solid var(--line); }
-}
-@media (max-width: 560px) {
-  .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .strip .tile { border-right: 0; border-bottom: 1px solid var(--line); }
-  .strip .tile:nth-child(odd) { border-right: 1px solid var(--line); }
-  .strip .tile:nth-last-child(-n+2) { border-bottom: 0; }
-}
-
 .wfz { display: grid; grid-template-columns: minmax(0, 1fr) 440px; margin: 4px 0 8px; }
 .wfz canvas.spectrum.zoom { height: 90px; border-radius: 0; }
 .bl-d.good { color: var(--ok); } .bl-d.ok { color: var(--warn); } .bl-d.poor { color: var(--bad); }
 .radio.whole canvas.spectrum { height: 120px; }
-/* A wide screen (1600 px or more): the Radio card beside This Pi and the counts, using the whole width. */
+/* A wide screen (1600 px or more): the Radio card beside This Pi, using the whole width. */
 @media (min-width: 1600px) {
   main { max-width: none; }
   .duo { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
   .duo > .card { margin: 0; }
-  .duo-side .stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
   /* The two columns one height, all of it used: the Radio card's close-up
      waterfall and This Pi's plot grow into whatever the taller column leaves.
      Neither canvas says how tall it is (contain: size), so neither can push the
@@ -385,8 +355,8 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
   .duo > .radio { display: flex; flex-direction: column; }
   .duo > .radio .wfz { flex: 1 1 auto; margin-bottom: 0; }
   .duo .wfz-main { display: flex; flex-direction: column; }
-  .duo .wfz canvas.waterfall.zoom { flex: 1 1 0; height: auto; min-height: 300px; contain: size; }
-  .kiosk .duo .wfz canvas.waterfall.zoom { min-height: 380px; }
+  .duo .wfz canvas.waterfall.zoom { flex: 1 1 0; height: auto; min-height: 690px; contain: size; }
+  .kiosk .duo .wfz canvas.waterfall.zoom { min-height: 750px; }
   .duo-side { display: flex; flex-direction: column; }
   .duo-side > :last-child { margin-bottom: 0; }
   .duo-side .pi-card { flex: 1 1 auto; display: flex; flex-direction: column; }
@@ -395,8 +365,8 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 }
 .wfz-head { padding: 2px 0 4px; }
 .wfz-main { min-width: 0; }
-.wfz canvas.waterfall.zoom { height: 300px; border-radius: 0 0 0 8px; margin-bottom: 0; }
-.kiosk .wfz canvas.waterfall.zoom { height: 380px; }
+.wfz canvas.waterfall.zoom { height: 400px; border-radius: 0 0 0 8px; margin-bottom: 0; }
+.kiosk .wfz canvas.waterfall.zoom { height: 440px; }
 .chlab { position: relative; height: 40px; background: var(--panel2); border-radius: 8px 0 0 0; overflow: hidden; }
 .chlab .cl { position: absolute; font-size: .75em; font-weight: 600; color: var(--c, var(--stick1)); white-space: nowrap; text-align: center; overflow: visible; background: var(--panel2); border-radius: 3px; }
 /* Each label's line down to its channel, from under it to the strip's foot (lengths set in app.js). */
@@ -455,7 +425,7 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .bl-none { padding: 10px; }
 @media (max-width: 760px) {
   .wfz { grid-template-columns: 1fr; }
-  .wfz canvas.waterfall.zoom { border-radius: 0; }
+  .wfz canvas.waterfall.zoom { border-radius: 0; height: 300px; }
   .blhead, .blist { border-left: 0; border-radius: 0; }
   .blist { border-radius: 0 0 8px 8px; flex: none; }
   .chlab { border-radius: 8px 8px 0 0; }
@@ -501,34 +471,82 @@ html.kiosk .reload-note { display: none; }
 @media (max-width: 760px) { .wfz-side { padding-left: 0; } }
 
 /* Heard, by kind (0.37): bars of the readings in This Pi's window, by owner, protocol, type, frequency and path. */
-.kinds-card { display: flex; flex-direction: column; margin-top: 16px; }
-.kinds-plot { position: relative; flex: 1 1 auto; min-height: 220px; }
-.kinds-plot svg { display: block; width: 100%; }
+.kinds-card { margin-top: 16px; }
+.kinds-card .card-head { margin-bottom: 4px; }
+.kinds-plot { position: relative; height: 236px; }
+.kiosk .kinds-plot { height: 250px; }
+.kinds-plot svg { display: block; width: 100%; overflow: visible; }
 .kinds-plot .klg { position: absolute; width: 18px; height: 18px; object-fit: contain; border-radius: 3px; background: #fff; pointer-events: none; }
 .kinds-plot .kb { cursor: default; }
 .kinds-plot .kb:hover rect { fill-opacity: 1; }
 .kinds-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 24px; }
 
-/* ── 0.38: icons on the number cards, and a glow when a count goes up ──────
-   Only opacity and transform move, so the glows cost the kiosk next to
-   nothing, and nothing runs once they fade. */
-.stat { position: relative; }
-.stat.has-icon { padding-right: 44px; }
-.stat.has-icon .sub { margin-right: -34px; }   /* it sits below the icon: the whole width is its own */
-.stat .sub .nw { white-space: nowrap; }
-.stat .si { position: absolute; top: 9px; right: 10px; width: 24px; height: 24px; color: var(--dim); opacity: .85; }
+/* ── The grid of numbers (0.40): one panel of cells, on every tab ──────────
+   Fourteen: seven across and two down where there is room. The lines between
+   them are the panel showing through a one-pixel gap, so any number of columns
+   needs no rules of its own. The icons and glows are 0.38's: only opacity and
+   transform move, so they cost the kiosk next to nothing, and nothing runs
+   once they fade. */
+.strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line);
+  border-radius: var(--radius); margin: 12px max(16px, calc((100% - 1368px) / 2)) 0; }
+.kiosk .strip { margin-left: max(16px, calc((100% - 1848px) / 2)); margin-right: max(16px, calc((100% - 1848px) / 2)); }
+.stat { position: relative; background: var(--panel); padding: 9px 12px 8px; min-width: 0; }
+/* The four corner cells are rounded like the panel; which two are the top right and the bottom left goes by the columns. */
+.stat { --r: calc(var(--radius) - 1px); }
+.stat:first-child { border-top-left-radius: var(--r); } .stat:last-child { border-bottom-right-radius: var(--r); }
+.stat:nth-child(7) { border-top-right-radius: var(--r); } .stat:nth-child(8) { border-bottom-left-radius: var(--r); }
+.stat .k { color: var(--dim); font-size: .8em; padding-right: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat .v { font-size: 1.4em; line-height: 1.25; font-weight: 650; font-variant-numeric: tabular-nums; padding-right: 26px; overflow-wrap: anywhere; }
+.stat .v small { display: inline-block; font-size: .56em; line-height: 1.35; font-weight: 500; color: var(--dim); white-space: nowrap; }
+.stat.long .v { font-size: 1.05em; }
+.stat .sub { color: var(--dim); font-size: .78em; line-height: 1.35; margin-top: 1px; }
+.stat .sub span { display: inline-block; }
+.stat.bad .v, .stat.bad .sub { color: var(--bad); } .stat.warn .v { color: var(--warn); }
+.stat .si { position: absolute; top: 8px; right: 10px; width: 24px; height: 24px; color: var(--dim); }
 .stat .si svg, .stat .si img { display: block; width: 24px; height: 24px; }
+.stat.ok .si { color: var(--ok); } .stat.warn .si { color: var(--warn); } .stat.bad .si { color: var(--bad); }
 .stat.i-alert .si { color: var(--alert); }
 .stat.i-alert2 .si { color: var(--alert2); }
-.stat.ok .si { color: var(--ok); } .stat.warn .si { color: var(--warn); } .stat.bad .si { color: var(--bad); }
-.stat .sglow { position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+.stat .sturn { animation: turnover .9s ease-in-out; }
+@keyframes turnover { to { transform: rotate(180deg); } }
+@media (max-width: 1400px) { .stat .v { font-size: 1.2em; } .stat .v small { font-size: .65em; } }
+@media (max-width: 1240px) {
+  .strip { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .stat:last-child { grid-column: span 2; }
+  .stat:nth-child(7), .stat:nth-child(8) { border-radius: 0; }
+  .stat:nth-child(5) { border-top-right-radius: var(--r); } .stat:nth-child(11) { border-bottom-left-radius: var(--r); }
+}
+@media (max-width: 860px) {
+  .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stat:nth-child(5), .stat:nth-child(11) { border-radius: 0; }
+  .stat:nth-child(3) { border-top-right-radius: var(--r); } .stat:nth-child(13) { border-bottom-left-radius: var(--r); }
+}
+@media (max-width: 560px) {
+  .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat:last-child { grid-column: auto; }
+  .stat:nth-child(3) { border-radius: 0; } .stat:nth-child(2) { border-top-right-radius: var(--r); }
+  .stat .v small { display: block; white-space: normal; line-height: 1.3; }
+}
+@media (min-width: 1600px) { .strip { margin-left: 16px; margin-right: 16px; } }
+
+/* Stations, by the hour (0.40), at the foot of This Pi: a row per station, a square per hour. */
+.hrs { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.hrs[hidden] { display: none; }
+.hrs-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 4px; }
+.hrs-key { margin-left: auto; white-space: nowrap; }
+.hrs-key i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin: 0 3px 0 5px; vertical-align: -1px; background: color-mix(in srgb, var(--accent) var(--a), transparent); }
+.hrs-box { height: 370px; overflow-y: auto; scrollbar-width: thin; }
+.hrs-box canvas { position: sticky; top: 0; display: block; }
+.kiosk .hrs-box { height: 396px; scrollbar-width: none; }
+
+.stat .sglow { position: absolute; inset: 0; z-index: 1; border-radius: 6px; pointer-events: none;
   box-shadow: 0 0 0 2px var(--text), 0 0 18px 2px color-mix(in srgb, var(--text) 45%, transparent);
   background: color-mix(in srgb, var(--text) 8%, transparent); animation: glowfade 1.6s ease-out forwards; }
 .stat.i-alert2 .sglow { box-shadow: 0 0 0 2px var(--alert2), 0 0 18px 2px color-mix(in srgb, var(--alert2) 55%, transparent);
   background: color-mix(in srgb, var(--alert2) 12%, transparent); }
 .stat.i-alert .sglow { box-shadow: 0 0 0 2px var(--alert), 0 0 18px 2px color-mix(in srgb, var(--alert) 50%, transparent);
   background: color-mix(in srgb, var(--alert) 10%, transparent); }
-.stat .splus { position: absolute; right: 42px; top: 10px; font-weight: 700; font-size: .95em; color: var(--text); pointer-events: none;
+.stat .splus { position: absolute; right: 40px; top: 9px; z-index: 2; font-weight: 700; font-size: .95em; color: var(--text); pointer-events: none;
   font-variant-numeric: tabular-nums; animation: plusup 1.8s ease-out forwards; }
 .stat.i-alert2 .splus { color: var(--alert2); } .stat.i-alert .splus { color: var(--alert); }
 .stat .si .spulse { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--ok); pointer-events: none;
