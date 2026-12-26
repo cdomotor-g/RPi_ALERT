@@ -1478,6 +1478,7 @@ function drawZoom(sticks, R, z) {
     if (off == null) {
       g.strokeStyle = col; g.lineWidth = 1.4 * dpr;
       g.beginPath(); g.arc(x0, y, 2.8 * dpr, 0, 7); g.stroke();
+      m._px = [x0 / dpr, y / dpr];
       continue;
     }
     if (Math.abs(x - x0) >= 1.5 * dpr) {
@@ -1496,7 +1497,7 @@ function drawZoom(sticks, R, z) {
       g.fillStyle = col;
       g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, 7); g.fill();
     }
-    m._px = [x / dpr, y / dpr, a2m];
+    m._px = [x / dpr, y / dpr];
   }
   // The channels' names, each with the repeater heard most on it over the
   // waterfall's time above it: each in the first row where it touches no
@@ -1600,42 +1601,75 @@ function drawZoom(sticks, R, z) {
   if (under && out.length) list.style.height = (lastY + 24) + 'px';
   setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet while this page has been open.</div>');
   wireZoomHover();
-  if (!under) drawLeaders(zc, list, leadMarks); else { const sv = $('#wfz-lead'); if (sv) sv.innerHTML = ''; S.leadDots = []; }
+  drawLeaders(zc, list, leadMarks, under);
 }
 
-// A line from each of the newest bursts' dots on the close-up to its row in
-// the list, faint, and bright for the one pointed at (its row, or its dot).
-// Only the newest LEAD_N: older ones pile up and the lines would knot.
+// Each of the newest bursts in a colour of its own: a line from its dot on the
+// close-up to its row in the list, strong at both ends and faint along the
+// middle, and a half-ring in the same colour clasping each end. The one pointed
+// at (its row, or its dot) has its whole line lit. Only the newest LEAD_N:
+// older ones pile up and the lines would knot. On a narrow screen the list sits
+// under the close-up: there the clasps alone tell which is which.
 const LEAD_N = 10;
-function drawLeaders(zc, list, ms) {
+// The colours, --lead0 to --lead9 (style.css), in an order that sets unlike
+// ones side by side; no purple, which is ALERT2's. A burst takes the next one
+// not in use and keeps it as it ages.
+function leadColours(bursts) {
+  const had = S.leadCols || new Map(), now = new Map(), keyOf = (b) => b.t + '|' + (b.receiver || '');
+  const keys = bursts.map(keyOf), used = new Set();
+  for (const k of keys) if (had.has(k) && !used.has(had.get(k))) { now.set(k, had.get(k)); used.add(had.get(k)); }
+  let next = S.leadNext || 0;
+  for (const k of keys.slice().reverse()) {       // oldest first, so neighbours in the list are neighbours in the order
+    if (now.has(k)) continue;
+    while (used.has(next % LEAD_N)) next++;
+    now.set(k, next % LEAD_N); used.add(next % LEAD_N); next++;
+  }
+  S.leadCols = now; S.leadNext = next % LEAD_N;
+  return keys.map(k => now.get(k));
+}
+function drawLeaders(zc, list, ms, under) {
   const box = $('#wfz');
   if (!box) return;
   let sv = $('#wfz-lead');
   if (!sv) { sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); sv.id = 'wfz-lead'; sv.setAttribute('aria-hidden', 'true'); box.appendChild(sv); }
   const B = box.getBoundingClientRect(), Z = zc.getBoundingClientRect(), rows = list.querySelectorAll('.bl');
   sv.setAttribute('width', B.width); sv.setAttribute('height', B.height);
-  const byLi = {}; rows.forEach(r => { byLi[r.dataset.li] = r; });
+  const byLi = {}; rows.forEach(r => { byLi[r.dataset.li] = r; r.style.removeProperty('--lc'); });
   const newest = ms.filter(m => byLi[m._li] && m._px).sort((p, q) => q.b.t - p.b.t).slice(0, LEAD_N);
+  const cols = leadColours(newest.map(m => m.b)), CR = 7;       // CR: a clasp's radius
   S.leadDots = [];
-  const parts = [];
-  for (const m of newest) {
-    const r = byLi[m._li], dot = r.querySelector('i'), D = (dot || r).getBoundingClientRect();
+  const defs = [], lines = [], ends = [], f = (v) => v.toFixed(1);
+  newest.forEach((m, n) => {
+    const r = byLi[m._li], dot = r.querySelector('i'), D = (dot || r).getBoundingClientRect(), c = 'var(--lead' + cols[n] + ')';
+    r.style.setProperty('--lc', c);
     const x1 = Z.left - B.left + m._px[0], y1 = Z.top - B.top + m._px[1];
-    const xe = Z.right - B.left + 1, x2 = D.left - B.left - 2, y2 = D.top - B.top + D.height / 2;
-    const a2 = m._px[2] ? 'a2' : '';
-    parts.push('<path data-li="' + m._li + '" class="' + a2 + '" d="M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' H' + xe.toFixed(1)
-      + ' C' + (xe + 14).toFixed(1) + ' ' + y1.toFixed(1) + ' ' + (x2 - 10).toFixed(1) + ' ' + y2.toFixed(1) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1) + '"/>'
-      + '<circle data-li="' + m._li + '" class="' + a2 + '" cx="' + x1.toFixed(1) + '" cy="' + y1.toFixed(1) + '" r="7"/>');
+    const x2 = D.left - B.left + D.width / 2, y2 = D.top - B.top + D.height / 2;
+    const at = ' data-li="' + m._li + '" style="--c:' + c + '"';
+    if (!under) {
+      const xe = Z.right - B.left + 1, xs = Math.min(x1 + CR, xe - 1), xt = x2 - CR, len = Math.max(1, xt - xs);
+      // Strong for the first few px from each clasp, faint between (offsets along the line).
+      const k = (px) => Math.min(0.45, px / len).toFixed(3), kr = (px) => (1 - Math.min(0.45, px / len)).toFixed(3);
+      defs.push('<linearGradient id="lg' + n + '" gradientUnits="userSpaceOnUse" x1="' + f(xs) + '" y1="0" x2="' + f(xt) + '" y2="0" style="--c:' + c + '">'
+        + '<stop offset="0" stop-opacity="1"/><stop offset="' + k(10) + '" stop-opacity=".9"/><stop offset="' + k(46) + '" class="mid"/>'
+        + '<stop offset="' + kr(30) + '" class="mid"/><stop offset="' + kr(8) + '" stop-opacity=".95"/><stop offset="1" stop-opacity="1"/></linearGradient>');
+      lines.push('<path class="ln"' + at + ' stroke="url(#lg' + n + ')" d="M' + f(xs) + ' ' + f(y1) + ' H' + f(xe)
+        + ' C' + f(xe + 13) + ' ' + f(y1) + ' ' + f(xt - 11) + ' ' + f(y2) + ' ' + f(xt) + ' ' + f(y2) + '"/>');
+    }
+    // ")" round the dot, "(" round the row's own: each open towards what it holds.
+    const c1 = 'M' + f(x1) + ' ' + f(y1 - CR) + ' A' + CR + ' ' + CR + ' 0 0 1 ' + f(x1) + ' ' + f(y1 + CR);
+    const c2 = 'M' + f(x2) + ' ' + f(y2 - CR) + ' A' + CR + ' ' + CR + ' 0 0 0 ' + f(x2) + ' ' + f(y2 + CR);
+    ends.push('<path class="edge" d="' + c1 + '"/><path class="cl1"' + at + ' d="' + c1 + '"/><path class="cl2"' + at + ' d="' + c2 + '"/>');
     S.leadDots.push([m._px[0], m._px[1], m._li]);
-  }
-  sv.innerHTML = parts.join('');
+  });
+  sv.innerHTML = '<defs>' + defs.join('') + '</defs>' + lines.join('') + ends.join('');
   lightLead(S.leadOn);
 }
 
 // Light one burst's line and row (li: its place in the list), or none.
 function lightLead(li) {
   S.leadOn = li == null ? null : String(li);
-  const has = S.leadOn != null && !!document.querySelector('#wfz-lead path[data-li="' + S.leadOn + '"]');
+  const sv = $('#wfz-lead'), has = S.leadOn != null && !!document.querySelector('#wfz-lead path[data-li="' + S.leadOn + '"]');
+  if (sv) sv.classList.toggle('lit', has);
   $$('#wfz-lead [data-li]').forEach(e => e.classList.toggle('on', e.dataset.li === S.leadOn));
   $$('#wfz-list .bl').forEach(e => e.classList.toggle('lead-on', has && e.dataset.li === S.leadOn));
 }

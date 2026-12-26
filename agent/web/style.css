@@ -478,21 +478,27 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .reload-note[hidden] { display: none; }
 html.kiosk .reload-note { display: none; }
 
-/* The close-up's lines from a burst's dot to its row (0.37): faint, lit when pointed at. */
+/* The close-up's lines from a burst's dot to its row (0.37), each in its own
+   colour with a clasp at each end (0.39): strong at the ends, faint along the
+   middle, lit when pointed at. No purple among them: that is ALERT2's. The
+   ends in the list take the colour a shade darker on a light page. */
+:root { --lead0: #ff5a52; --lead1: #2fd6f0; --lead2: #ffd93b; --lead3: #ff7ac0; --lead4: #41d95d;
+  --lead5: #4f93ff; --lead6: #ff9a2e; --lead7: #19e6b8; --lead8: #d9b48a; --lead9: #c3f032; }
 .wfz { position: relative; }
 #wfz-lead { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 3; overflow: visible; }
-#wfz-lead path { fill: none; stroke: #cfe3f5; stroke-width: 1; stroke-opacity: .28; }
-#wfz-lead path.a2 { stroke: var(--alert2); stroke-opacity: .45; }
-#wfz-lead path.on { stroke: #fff; stroke-width: 2; stroke-opacity: 1; }
-#wfz-lead path.a2.on { stroke: var(--alert2); }
-#wfz-lead circle { fill: none; stroke: #fff; stroke-width: 1.6; display: none; }
-#wfz-lead circle.a2 { stroke: var(--alert2); }
-#wfz-lead circle.on { display: inline; }
-.bl.lead-on { background: color-mix(in srgb, var(--accent) 18%, transparent); border-radius: 4px; }
-.bl.a2.lead-on { background: color-mix(in srgb, var(--alert2) 22%, transparent); }
+#wfz-lead path { fill: none; stroke-linecap: round; }
+#wfz-lead stop { stop-color: var(--c); } #wfz-lead stop.mid { stop-opacity: .26; }
+#wfz-lead .ln { stroke-width: 1.6; }
+#wfz-lead .cl1, #wfz-lead .cl2 { stroke: var(--c); stroke-width: 2.6; }
+#wfz-lead .edge { stroke: #06101f; stroke-width: 5; stroke-opacity: .6; }
+#wfz-lead.lit .ln:not(.on) { opacity: .35; }
+#wfz-lead .ln.on { stroke: var(--c); stroke-width: 2.4; }
+#wfz-lead .cl1.on, #wfz-lead .cl2.on { stroke-width: 3.6; }
+.bl.lead-on { background: color-mix(in srgb, var(--lc, var(--accent)) 24%, transparent); border-radius: 4px; }
+@media (prefers-color-scheme: light) { :root:not(.kiosk) #wfz-lead .cl2 { stroke: color-mix(in srgb, var(--c) 72%, #000); } }
 .wfkey svg.ks .a2d { fill: var(--alert2); stroke: #fff; stroke-width: 1; }
 .wfz-side { padding-left: 28px; }
-@media (max-width: 760px) { .wfz-side { padding-left: 0; } #wfz-lead { display: none; } }
+@media (max-width: 760px) { .wfz-side { padding-left: 0; } }
 
 /* Heard, by kind (0.37): bars of the readings in This Pi's window, by owner, protocol, type, frequency and path. */
 .kinds-card { display: flex; flex-direction: column; margin-top: 16px; }
@@ -508,6 +514,8 @@ html.kiosk .reload-note { display: none; }
    nothing, and nothing runs once they fade. */
 .stat { position: relative; }
 .stat.has-icon { padding-right: 44px; }
+.stat.has-icon .sub { margin-right: -34px; }   /* it sits below the icon: the whole width is its own */
+.stat .sub .nw { white-space: nowrap; }
 .stat .si { position: absolute; top: 9px; right: 10px; width: 24px; height: 24px; color: var(--dim); opacity: .85; }
 .stat .si svg, .stat .si img { display: block; width: 24px; height: 24px; }
 .stat.i-alert .si { color: var(--alert); }

@@ -32,6 +32,7 @@ const { Keeper } = require('./keeper');
 const { History } = require('./history');
 const { Heard } = require('./heard');
 const { BetaCheck } = require('./betacheck');
+const { ReleaseDate } = require('./release');
 const { Recorder } = require('./recorder');
 const { Stations } = require('./stations');
 const { Audio } = require('./audio');
@@ -99,6 +100,8 @@ class Agent extends EventEmitter {
     this.heardAt = null;
     this.dashboard = { port: null, page: null };
     this.betaCheck = new BetaCheck(this);
+    // When the release this Pi runs came out (the dashboard's Updates card).
+    this.release = new ReleaseDate({ version: pkg.version, state: this.state, log: this.log });
     this.kiosk = { running: null, display: false, lastAction: 0, error: '' };
     this.timers = [];
     this.sdrCost = null;        // what a channel's decoder costs this Pi at each window (lib/devices/sdr-bench.js)
@@ -120,6 +123,7 @@ class Agent extends EventEmitter {
     this.survey.start();
     this.history.start();
     this.heard.start();
+    this.release.start();
     this.survey.on('change', () => this.emit('survey'));
     this.hotspot.start();
     this.hotspot.on('change', () => this.emit('devices'));
@@ -154,6 +158,7 @@ class Agent extends EventEmitter {
     this.survey.stop();
     this.history.stop();
     this.heard.stop();
+    this.release.stop();
     this.hotspot.stop();
     await this.devices.stop();
     this.tokenRequest.stop();
@@ -442,7 +447,7 @@ class Agent extends EventEmitter {
 
   async status() {
     return {
-      version: pkg.version, name: this.baseName(), startedAt: this.startedAt, hostId: this.state.data.hostId,
+      version: pkg.version, release: this.release.status(), name: this.baseName(), startedAt: this.startedAt, hostId: this.state.data.hostId,
       clock: this.clock.status(), meganet: this.uplink.status(), tokenRequest: this.tokenRequest.status(), stations: this.stations.status(),
       location: Object.assign(this.location(), { configured: this.config.get().location.source }),
       devices: this.devices.status(), audio: this.audio.status(), counts: this.counts,

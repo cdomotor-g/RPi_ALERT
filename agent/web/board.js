@@ -390,6 +390,14 @@ function renderGlance() {
   const waiting = (m.queued || 0) + (m.waitingForClock || 0);
   const u = S.upd, l = u && u.last, failed = l && (l.state === 'failed' || l.state === 'rolled-back');
   const nw = S.newest;
+  // The release this Pi runs and the day it came out (GitHub's date for it,
+  // lib/release.js), shown to a viewer who has not logged in too; under it
+  // how updates arrive and how the last one went.
+  const rel = s.release && s.release.at ? new Date(s.release.at) : null;
+  const relDay = rel ? rel.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  const how = u && u.available ? (u.auto ? 'nightly' : 'by hand') : '';
+  const lastUp = failed ? '<span class="bad-t">last one failed ' + esc(ago(Date.now() - l.at * 1000)) + '</span>'
+    : l ? esc((UPDATE_STATES[l.state] || l.state).toLowerCase() + ' ' + ago(Date.now() - l.at * 1000)) : '';
   // Waiting to send: amber from 50 readings kept here (about two minutes of a
   // busy network), red from 500 (Flood-Net out of reach for a while).
   const wcls = waiting >= 500 ? 'bad' : waiting >= 50 ? 'warn' : '';
@@ -402,9 +410,12 @@ function renderGlance() {
     { k: 'This Pi runs', v: esc(s.version || '—'), sub: 'RPi ALERT', icon: 'chip' },
     { k: 'Newest release', v: nw ? esc(nw.version) : '—', sub: nw ? (nw.newer ? '<span class="warn-t">an update is waiting</span>' : 'this Pi is up to date') : 'checked when you are logged in',
       cls: nw && nw.newer ? 'warn' : '', icon: 'release' },
-    { k: 'Updates', v: u && u.available ? (u.auto ? 'Nightly' : 'By hand') : '—',
-      sub: failed ? '<span class="bad-t">last one failed ' + esc(ago(Date.now() - l.at * 1000)) + '</span>' : l ? esc((UPDATE_STATES[l.state] || l.state) + ' ' + ago(Date.now() - l.at * 1000)) : '',
-      cls: failed ? 'bad' : '', tip: failed ? l.message : '', icon: 'updates' },
+    { k: 'Updates', v: esc(s.version || '—'),
+      sub: (relDay ? 'released <span class="nw">' + esc(relDay) + '</span>' : 'release date not known yet')
+        + (how || lastUp ? '<br>' + [how, lastUp && '<span class="nw">' + lastUp + '</span>'].filter(Boolean).join(' · ') : ''),
+      cls: failed ? 'bad' : '', icon: 'updates',
+      tip: (failed ? l.message + '\n' : '') + 'The firmware release this Pi runs' + (rel ? ', released ' + rel.toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' }) + ' (the release\'s own date, not the day it was installed here)' : '')
+        + (how ? '. Updates install ' + (u.auto ? 'by themselves overnight' : 'when somebody asks for them') + '.' : '.') },
   ]);
 }
 
