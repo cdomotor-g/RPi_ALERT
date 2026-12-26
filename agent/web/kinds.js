@@ -133,8 +133,8 @@
       plot.style.height = y + 'px';
       plot.innerHTML = '<svg width="' + W + '" height="' + y + '" font-family="' + escX(css('--font')) + '">' + s + '</svg>' + imgs;
     } else {
-      // Over the highest bar only its number, close under the card's heading; a
-      // "+1" on that bar rises into the heading's free space (the drawing is not clipped).
+      // Over the highest bar only its number, close under the card's heading, so a
+      // "+1" on a bar that tall goes beside the number instead of over the heading.
       plot.style.height = '';
       const Hp = plot.clientHeight || 236;
       const top = 16, bot = 64, left = 46, gap = 26;
@@ -154,7 +154,8 @@
             + '<text x="' + cx.toFixed(1) + '" y="' + (y - 5).toFixed(1) + '" text-anchor="middle" font-size="11.5" font-weight="600" fill="' + css('--text') + '">' + fmt(b.n) + '</text>'
             + '<text x="' + cx.toFixed(1) + '" y="' + (Y(0) + (b.logo ? 30 : 15)).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + (b.a2 ? css('--alert2') : css('--text')) + '">' + escX(cut(l1)) + '</text>';
           if (l2) inner += '<text x="' + cx.toFixed(1) + '" y="' + (Y(0) + (b.logo ? 42 : 27)).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + css('--dim') + '">' + escX(cut(l2)) + '</text>';
-          if (rise(g, b)) inner += glow(bx, y, w, Math.max(1, Y(0) - y)) + plus(cx, y - 19, rise(g, b), 'middle');
+          if (rise(g, b)) inner += glow(bx, y, w, Math.max(1, Y(0) - y))
+            + (y - 19 < 18 ? plus(cx + 3.6 * String(fmt(b.n)).length + 5, y - 5, rise(g, b)) : plus(cx, y - 19, rise(g, b), 'middle'));
           s += bar(b, inner);
           if (b.logo) imgs += '<img class="klg" src="/owners/' + encodeURIComponent(b.logo) + '.webp" alt="" style="left:' + (cx - 9).toFixed(1) + 'px;top:' + (Y(0) + 4).toFixed(1) + 'px">';
           x += bw;
