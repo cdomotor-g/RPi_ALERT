@@ -609,6 +609,9 @@ class WebServer {
     // the dashboard check a beta station runs on itself (lib/betacheck.js).
     // Only the count and a short message are kept, nothing about the browser.
     if (p === '/api/page/started' && req.method === 'POST') {
+      // Believed only from a browser that may look: the Pi's screen, the local
+      // network or a login. Anyone else is answered and not counted.
+      if (!authed && !this.onLan(req)) return this.json(res, 200, { ok: true });
       const d = a.dashboard || (a.dashboard = { port: this.port, page: null });
       if (!d.page || Date.now() - d.page.at >= 60 * 1000 || (Number(body.errors) > 0 && !d.page.errors)) {
         const n = Math.max(0, Math.min(99, Math.round(Number(body.errors) || 0)));
