@@ -1,22 +1,22 @@
 'use strict';
-// The close-up's trace, live (0.42): the worker sends the strongest of its
-// looks several times a second while asked, and stops by itself; the stick cuts
-// and packs it; the web server asks only while a page shows it, and tells only
+// The close-up's trace, live (0.42): the stick takes its own looks at the
+// samples while asked, apart from the decoders, and stops by itself; it cuts
+// and packs each; the web server asks only while a page shows it, and tells only
 // that page; and the page's own keeping of it.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const path = require('node:path');
-const { Worker } = require('node:worker_threads');
 const { SdrSession } = require('../lib/devices/sdr');
+const { lookWindow } = require('../lib/devices/peak-looks');
+const { AlertDsp } = require('../lib/meganet-codecs');
 const { WebServer } = require('../lib/web/server');
 const LiveTrace = require('../web/livetrace');
 
-const RATE = 240000, WORKER = path.join(__dirname, '..', 'lib', 'devices', 'sdr-worker.js');
+const RATE = 960000, LIMIT = 20 * 2 * RATE;
 
 function noise(seconds, tone) {
-  const n = Math.round(seconds * RATE), u8 = new Uint8Array(2 * n);
+  const n = Math.round(seconds * RATE), u8 = Buffer.alloc(2 * n);
   let seed = 7;
   const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
   for (let i = 0; i < n; i++) {
@@ -27,65 +27,59 @@ function noise(seconds, tone) {
   return u8;
 }
 
-// A worker fed u8, asked for the live trace at hz (0: not asked).
-function run(u8, hz) {
-  const cfg = { deviceRate: RATE, channelOffsetHz: 0, format: 'BINARY', gate: true, squelchDb: 8, alert2: false };
-  return new Promise((resolve, reject) => {
-    const w = new Worker(WORKER, { workerData: { cfg, audio: false } }), out = { live: [], spectrum: [] };
-    let fed = 0;
-    w.on('error', reject);
-    w.on('message', (m) => {
-      if (m.type === 'error') { w.terminate(); reject(new Error(m.message)); return; }
-      if (out[m.type]) out[m.type].push(m);
-      if (m.type === 'ready' && hz) w.postMessage({ type: 'live', hz });
-      if (m.type === 'ready' || m.type === 'fed') {
-        if (fed >= u8.length) { w.terminate(); resolve(out); return; }
-        const c = u8.slice(fed, fed + 16384); fed += 16384;
-        w.postMessage({ type: 'iq', buf: c.buffer }, [c.buffer]);
-      }
-    });
-  });
-}
-
-test('the worker: nothing live unless asked, four a second when it is, and the row a second loses nothing by it', async () => {
-  const hz = 20000, u8 = noise(4, { at: 1.6, s: 0.03, hz }), k = 1024 + Math.round(hz / (RATE / 2048));
-  const off = await run(u8, 0), on = await run(u8, 4), slow = await run(u8, 2);
-  assert.equal(off.live.length, 0);
-  assert.ok(on.live.length >= 14 && on.live.length <= 16, on.live.length + ' in 4 s');
-  assert.ok(slow.live.length >= 7 && slow.live.length <= 8, slow.live.length + ' in 4 s');
-  // The 30 ms tone is in one live trace (two if it straddles them).
-  const strong = on.live.filter(m => m.db[k] > -30).length;
-  assert.ok(strong === 1 || strong === 2, strong + ' with the tone');
-  // The once-a-second looks are the same whether or not anyone is watching.
-  assert.equal(on.spectrum.length, off.spectrum.length);
-  on.spectrum.forEach((m, i) => assert.deepEqual(m.peak, off.spectrum[i].peak));
-});
-
 function stick() {
   const s = Object.create(SdrSession.prototype), sent = [], got = [];
-  const ch = { spec: { inBand: true, freqHz: 151.5e6 }, backlog: 0, worker: {}, post: m => sent.push(m) };
-  Object.assign(s, { key: 'sdr-1', state: 'running', bytesPerSec: 480000, channels: [ch], agent: { emit: (type, m) => got.push([type, m]) }, cfg: () => ({ centerHz: 151.55e6, sampleRate: 1024000 }) });
+  const ch = { spec: { inBand: true, freqHz: 151.5e6 }, backlog: 0, worker: {}, feed: b => sent.push(b.length) };
+  Object.assign(s, { key: 'sdr-1', state: 'running', bytesPerSec: 2 * RATE, bytesIn: 0, channels: [ch],
+    agent: { board: { memMb: 4096 }, emit: (type, m) => got.push([type, m]) }, cfg: () => ({ centerHz: 151.55e6, sampleRate: RATE }) });
   return { s, ch, sent, got };
 }
+const pour = (s, u8) => { for (let i = 0; i < u8.length; i += 65536) s.onIq(u8.subarray(i, i + 65536)); };
 
-test('the stick: asks for four a second, two while a decoder is behind, none when it is not running', () => {
-  const { s, ch, sent } = stick();
+test('the looks\' window and scale are the pipeline\'s own', () => {
+  const p = new AlertDsp.Pipeline({}); p.configure({ deviceRate: 240000, channelOffsetHz: 0, fftSize: 2048 });
+  const { win, norm } = lookWindow(2048);
+  assert.deepEqual(Array.from(win), Array.from(p.win));
+  assert.ok(Math.abs(norm / p.specNorm - 1) < 1e-9);
+});
+
+test('the stick: nothing live unless asked, four a second when it is, whatever its decoders are busy with', () => {
+  const u8 = noise(4, { at: 1.6, s: 0.1, hz: -50000 }), off = stick(), on = stick();
+  pour(off.s, u8);
+  assert.equal(off.got.length, 0);
+  on.ch.backlog = 9 * 2 * RATE;             // a decoder held up nine seconds by a burst
+  assert.equal(on.s.askLive(), 4);
+  pour(on.s, u8);
+  assert.ok(on.got.length >= 15 && on.got.length <= 16, on.got.length + ' in 4 s');
+  assert.equal(on.sent.length, off.sent.length, 'the decoders get what they always did');
+  // The 100 ms burst on 151.5 MHz is in one trace (two if it straddles them).
+  const strong = on.got.filter(([, m]) => { const t = LiveTrace.next(null, m, 0); return t.db[Math.round((151.5e6 - t.lo) / t.binHz)] > -30; }).length;
+  assert.ok(strong === 1 || strong === 2, strong + ' with the burst');
+  // No page has asked for a while: it stops by itself.
+  on.s.live.until = Date.now() - 1;
+  const was = on.got.length;
+  pour(on.s, u8);
+  assert.equal(on.got.length, was);
+  assert.equal(on.s.live, null);
+});
+
+test('the stick: two a second while a decoder is close to losing samples, none when it is not running', () => {
+  const { s, ch } = stick();
   assert.equal(s.askLive(), 4);
-  ch.backlog = 600000;                      // over a second of samples
+  ch.backlog = LIMIT / 2 + 1;
   assert.equal(s.askLive(), 2);
   ch.backlog = 0;
   assert.equal(s.askLive(), 2, 'and for a minute after');
   s.liveSlowUntil = Date.now() - 1;
   assert.equal(s.askLive(), 4);
-  assert.deepEqual(sent.map(m => m.hz), [4, 2, 2, 4]);
   s.state = 'unplugged';
   assert.equal(s.askLive(), 0);
 });
 
 test('the stick\'s live trace, packed, comes back to within a quarter of a dB on the page', () => {
-  const { s, ch, got } = stick(), db = new Float32Array(2048).fill(-61.3);
-  db[1024 - 100] = -12.4;                   // 151.5 MHz: 50 kHz below the centre, 500 Hz a bin
-  s.onLive(ch, db);
+  const { s, got } = stick(), db = new Float32Array(2048).fill(-61.3);
+  db[1024 - Math.round(50000 / (RATE / 2048))] = -12.4;   // 151.5 MHz: 50 kHz below the centre
+  s.onLive(db);
   assert.equal(got[0][0], 'live-trace');
   const st = LiveTrace.next(null, got[0][1], 1000), i = Math.round((151.5e6 - st.lo) / st.binHz);
   assert.ok(Math.abs(st.db[i] + 12.4) <= 0.26, String(st.db[i]));

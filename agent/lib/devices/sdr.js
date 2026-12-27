@@ -61,15 +61,21 @@ const { openedUsb } = require('./rtl-index');
 const { plan, reach, width } = require('../../web/sdr-plan');
 const { TuneHelp } = require('./tune-help');
 const { Alert2Reader } = require('./alert2-readings');
+const { PeakLooks, lookWindow } = require('./peak-looks');
 const { mhz } = require('../../web/channels');
 
 const STALL_MS = 10000;
 const BIAST_MS = 5000;      // rtl_biast opens the stick, sets a pin and closes it: well under a second
 const FORMAT_SHORT = { BINARY: 'ABF', ENHANCED_IFLOWS: 'EIF', ASCII: 'ASCII' };
 const MAX_RETARGETS = 4;
-// The close-up's trace, live (0.42): this often while a page shows it, and at
-// the slower rate for a minute once a decoder is LIVE_BEHIND_S of samples behind.
-const LIVE_HZ = 4, LIVE_SLOW_HZ = 2, LIVE_BEHIND_S = 1, LIVE_SLOW_MS = 60000;
+// The close-up's trace, live (0.42), while a page shows it: LIVE_LOOKS_HZ looks
+// a second at the samples as they come from the stick, the strongest of them
+// sent LIVE_HZ times a second. Taken here and not by a decoder (0.43): a burst
+// decode holds a decoder up for seconds on a Pi, just when there is something
+// to see. A look is one 2048-point FFT. At the slower rate for a minute once a
+// decoder's queue is half way to where samples would be dropped.
+const LIVE_HZ = 4, LIVE_SLOW_HZ = 2, LIVE_LOOKS_HZ = 25, LIVE_FFT = 2048;
+const LIVE_LEASE_MS = 5000, LIVE_SLOW_MS = 60000;
 const ZOOM_PAD_HZ = 30e3;   // the dashboard's close-up: this much either side of the outermost channels
 // Seconds of samples a decoder may fall behind before its input is dropped:
 // twenty, each channel — a burst decode on a busy Pi holds its decoder up for
@@ -671,6 +677,7 @@ class SdrSession extends EventEmitter {
     const live = this.channels.filter(ch => ch.worker);
     const limit = backlogLimit(this.bytesPerSec, this.agent.board && this.agent.board.memMb);
     for (const ch of live) ch.feed(buf, limit);
+    if (this.live) this.feedLive(buf);
   }
 
   // rtl_sdr is streaming: is it this stick? (rtl-index.js)
@@ -790,7 +797,6 @@ class SdrSession extends EventEmitter {
       }
       return;
     }
-    if (m.type === 'live') { this.onLive(ch, m.db); return; }
     if (m.type === 'audio') { this.agent.audio && this.agent.audio.live(m.pcm, m.rate); return; }
     if (m.type === 'error') { ch.log.error('decoder: ' + m.message); return; }
     if (m.type === 'recording') { if (this.agent.recorder) this.agent.recorder.save(ch, m); return; }
@@ -844,18 +850,31 @@ class SdrSession extends EventEmitter {
   // A page is showing the close-up: its trace, live, for the next few seconds
   // (lib/web/server.js asks again at each tick). → how many times a second.
   askLive() {
-    const src = this.state === 'running' ? this.spectrumSource() : null;
-    if (!src || !src.worker) return 0;
-    const now = Date.now(), behind = LIVE_BEHIND_S * this.bytesPerSec;
-    if (behind && this.channels.some(ch => ch.backlog > behind)) this.liveSlowUntil = now + LIVE_SLOW_MS;
+    if (this.state !== 'running' || !this.spectrumSource()) return 0;
+    const now = Date.now(), half = backlogLimit(this.bytesPerSec, this.agent.board && this.agent.board.memMb) / 2;
+    if (this.channels.some(ch => ch.backlog > half)) this.liveSlowUntil = now + LIVE_SLOW_MS;
     const hz = now < (this.liveSlowUntil || 0) ? LIVE_SLOW_HZ : LIVE_HZ;
-    src.post({ type: 'live', hz });
+    if (!this.live) this.live = { looks: new PeakLooks(LIVE_LOOKS_HZ), n: 0 };
+    this.live.hz = hz; this.live.until = now + LIVE_LEASE_MS;
     return hz;
   }
 
+  // The stick's samples, to the live trace: counted in samples, so its pace is
+  // the air's. It stops by itself once no page has asked for a while.
+  feedLive(buf) {
+    const l = this.live, rate = this.bytesPerSec / 2;
+    if (Date.now() > l.until || !rate) { this.live = null; return; }
+    const { win, norm } = lookWindow(LIVE_FFT), every = rate / l.hz;
+    l.looks.feed(buf, rate, LIVE_FFT, win);
+    l.n += buf.length >> 1;
+    if (l.n < every) return;
+    l.n = l.n >= 2 * every ? 0 : l.n - every;
+    const db = l.looks.take(norm);
+    if (db) this.onLive(db);
+  }
+
   // One live trace, cut to the close-up, a byte a bin in half dB over `base`.
-  onLive(ch, db) {
-    if (ch !== this.spectrumSource()) return;
+  onLive(db) {
     const c = this.cfg(), cut = this.zoomCut(c, db.length, c.sampleRate);
     if (!cut) return;
     let base = Infinity;
