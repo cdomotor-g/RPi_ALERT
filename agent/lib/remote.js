@@ -447,6 +447,13 @@ class Remote extends EventEmitter {
     };
   }
 
+  cpuUse() {
+    let idle = 0, all = 0;
+    for (const c of os.cpus()) { idle += c.times.idle; for (const v of Object.values(c.times)) all += v; }
+    const was = this.cpuWas; this.cpuWas = { idle, all };
+    return was && all > was.all ? Math.round(100 * (1 - (idle - was.idle) / (all - was.all))) : null;
+  }
+
   beat(sys, devs) {
     const a = this.agent, m = a.uplink.status();
     const power = sys.power || {};
@@ -454,6 +461,8 @@ class Remote extends EventEmitter {
       up: Math.round(os.uptime()), agent_up: Math.round((Date.now() - a.startedAt) / 1000),
       temp: tempC(), load: round(os.loadavg()[0], 2), mem_free: Math.round(os.freemem() / 1048576),
       disk_free: sys.disk ? sys.disk.freeMb : null,
+      // The share of all its cores in use since the last heartbeat, and the live trace: pages watching, times a second.
+      cpu: this.cpuUse(), live: a.web && a.web.live && a.web.live.pages ? [a.web.live.pages, a.web.live.hz] : undefined,
       uv: !!power.underVoltageNow, uv_boot: !!power.underVoltageSinceBoot, throttled: !!(power.throttledNow || power.throttledSinceBoot),
       clock: a.clock.trusted(),
       q: m.queued, hold: m.waitingForClock, rxq: m.receptionsQueued, stored: m.accepted, refused: m.rejected, last_ok: m.lastOkAt,

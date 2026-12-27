@@ -67,6 +67,9 @@ const STALL_MS = 10000;
 const BIAST_MS = 5000;      // rtl_biast opens the stick, sets a pin and closes it: well under a second
 const FORMAT_SHORT = { BINARY: 'ABF', ENHANCED_IFLOWS: 'EIF', ASCII: 'ASCII' };
 const MAX_RETARGETS = 4;
+// The close-up's trace, live (0.42): this often while a page shows it, and at
+// the slower rate for a minute once a decoder is LIVE_BEHIND_S of samples behind.
+const LIVE_HZ = 4, LIVE_SLOW_HZ = 2, LIVE_BEHIND_S = 1, LIVE_SLOW_MS = 60000;
 const ZOOM_PAD_HZ = 30e3;   // the dashboard's close-up: this much either side of the outermost channels
 // Seconds of samples a decoder may fall behind before its input is dropped:
 // twenty, each channel — a burst decode on a busy Pi holds its decoder up for
@@ -787,6 +790,7 @@ class SdrSession extends EventEmitter {
       }
       return;
     }
+    if (m.type === 'live') { this.onLive(ch, m.db); return; }
     if (m.type === 'audio') { this.agent.audio && this.agent.audio.live(m.pcm, m.rate); return; }
     if (m.type === 'error') { ch.log.error('decoder: ' + m.message); return; }
     if (m.type === 'recording') { if (this.agent.recorder) this.agent.recorder.save(ch, m); return; }
@@ -808,12 +812,11 @@ class SdrSession extends EventEmitter {
   // looks, the two apart, oldest first: [{ t, db }], t when the second it
   // covers ended, so the page can draw a row a second (0.41).
   zoomSpectrum(c) {
-    const ps = this.peaks, chs = this.channels.filter(ch => ch.spec.inBand).map(ch => ch.spec.freqHz);
-    if (!ps || !ps.length || !chs.length) return null;
-    const N = ps[ps.length - 1].length, rate = this.spectrum.rate, binHz = rate / N, start = c.centerHz - rate / 2;
-    const i0 = Math.max(0, Math.floor((Math.min(...chs) - ZOOM_PAD_HZ - start) / binHz));
-    const i1 = Math.min(N - 1, Math.ceil((Math.max(...chs) + ZOOM_PAD_HZ - start) / binHz));
-    if (i1 <= i0) return null;
+    const ps = this.peaks;
+    if (!ps || !ps.length) return null;
+    const N = ps[ps.length - 1].length, cut = this.zoomCut(c, N, this.spectrum.rate);
+    if (!cut) return null;
+    const { i0, i1, lo, binHz } = cut;
     const db = new Array(i1 - i0 + 1);
     for (let i = i0; i <= i1; i++) {
       let mx = -200;
@@ -825,7 +828,42 @@ class SdrSession extends EventEmitter {
       const t = (this.peakTs || [])[k];
       if (t && p.length === N) looks.push({ t, db: Array.from(p.slice(i0, i1 + 1), v => Math.round(Math.max(-200, v) * 2) / 2) });
     });
-    return { lo: start + i0 * binHz, binHz, db, looks };
+    return { lo, binHz, db, looks };
+  }
+
+  // Which of N fine bins across the stick's window the close-up shows: { i0, i1, lo, binHz } or null.
+  zoomCut(c, N, rate) {
+    const chs = this.channels.filter(ch => ch.spec.inBand).map(ch => ch.spec.freqHz);
+    if (!chs.length) return null;
+    const binHz = rate / N, start = c.centerHz - rate / 2;
+    const i0 = Math.max(0, Math.floor((Math.min(...chs) - ZOOM_PAD_HZ - start) / binHz));
+    const i1 = Math.min(N - 1, Math.ceil((Math.max(...chs) + ZOOM_PAD_HZ - start) / binHz));
+    return i1 > i0 ? { i0, i1, lo: start + i0 * binHz, binHz } : null;
+  }
+
+  // A page is showing the close-up: its trace, live, for the next few seconds
+  // (lib/web/server.js asks again at each tick). → how many times a second.
+  askLive() {
+    const src = this.state === 'running' ? this.spectrumSource() : null;
+    if (!src || !src.worker) return 0;
+    const now = Date.now(), behind = LIVE_BEHIND_S * this.bytesPerSec;
+    if (behind && this.channels.some(ch => ch.backlog > behind)) this.liveSlowUntil = now + LIVE_SLOW_MS;
+    const hz = now < (this.liveSlowUntil || 0) ? LIVE_SLOW_HZ : LIVE_HZ;
+    src.post({ type: 'live', hz });
+    return hz;
+  }
+
+  // One live trace, cut to the close-up, a byte a bin in half dB over `base`.
+  onLive(ch, db) {
+    if (ch !== this.spectrumSource()) return;
+    const c = this.cfg(), cut = this.zoomCut(c, db.length, c.sampleRate);
+    if (!cut) return;
+    let base = Infinity;
+    for (let i = cut.i0; i <= cut.i1; i++) if (db[i] < base) base = db[i];
+    base = Math.max(-200, Math.floor(base));
+    const bins = Buffer.alloc(cut.i1 - cut.i0 + 1);
+    for (let i = 0; i < bins.length; i++) bins[i] = Math.max(0, Math.min(255, Math.round((db[cut.i0 + i] - base) * 2)));
+    this.agent.emit('live-trace', { key: this.key, lo: cut.lo, binHz: cut.binHz, base, bins: bins.toString('base64') });
   }
 
   // The slice's spectrum, the strongest each bin has been since MegaNet last

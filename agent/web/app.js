@@ -1148,6 +1148,7 @@ const WF_ROWS = 120, WF_COLS = 720, ZW_COLS = 480;
 // 2 s); the close-up, a row a second (0.41), as many as its height takes.
 const ZMAX_ROWS = 360;
 const zoomRows = (zc) => CloseUp.rows((zc && zc.clientHeight) || 300, ZMAX_ROWS);
+S.live = {};   // stick → its live trace (web/livetrace.js)
 S.radio = { sig: '', rows: [], times: [], span: null, hi: 30, last: '', burstT: Date.now() };
 
 // The quietest fifth of a row of dB: its noise floor.
@@ -1163,7 +1164,8 @@ function radioSticks() {
     const mid = SdrPlan.USABLE * sp.rate / 2;
     const z = sp.zoom && sp.zoom.db && sp.zoom.db.length ? sp.zoom : null;
     out.push({ d, sp, color: stickColor(d), floor: sorted[Math.floor(sorted.length * 0.2)], lo: sp.centerHz - sp.rate / 2, hi: sp.centerHz + sp.rate / 2,
-      mlo: sp.centerHz - mid, mhi: sp.centerHz + mid, z, zfloor: z ? fifth(z.db) : null });
+      mlo: sp.centerHz - mid, mhi: sp.centerHz + mid, z, zfloor: z ? fifth(z.db) : null,
+      live: LiveTrace.fresh(S.live[d.key], Date.now()) ? S.live[d.key] : null });
   }
   return out;
 }
@@ -1413,6 +1415,27 @@ function burstValues(b) {
 let labelMeterCtx = null;
 function labelMeter() { return labelMeterCtx || (labelMeterCtx = document.createElement('canvas').getContext('2d')); }
 
+// The close-up's trace, by itself: with the rest of the card, and at each live
+// one from the Pi, about four a second — nothing else is drawn for those.
+function drawTrace(sticks) {
+  const R = S.radio, c = $('#specz-c');
+  if (R.zoom && c) drawSpec(c, sticks || radioSticks(), Object.assign({}, R, { span: R.zoom }), [], true);
+}
+
+// Whether the live trace is wanted: its canvas on the screen, in a tab
+// somebody can see. Not on the Pi's own screen, where the Pi does the drawing.
+function wantsLive() {
+  const c = $('#specz-c');
+  if (KIOSK || document.hidden || S.tab !== 'dash' || !S.liveId || !c || !c.clientWidth) return false;
+  const r = c.getBoundingClientRect();
+  return r.bottom > 0 && r.top < innerHeight;
+}
+let liveFrame = 0;
+function onLiveTrace(ev) {
+  S.live[ev.key] = LiveTrace.next(S.live[ev.key], ev, Date.now());
+  if (!liveFrame && wantsLive()) liveFrame = requestAnimationFrame(() => { liveFrame = 0; if (S.status) drawTrace(); });
+}
+
 // The close-up waterfall, the channels named above it, each burst a dot on its
 // channel, and beside it the bursts in a list at the height they came in.
 function drawZoom(sticks, R, z) {
@@ -1423,7 +1446,7 @@ function drawZoom(sticks, R, z) {
   const zs = R.zspan && R.zrows && R.zrows.length ? R.zspan : z, zlo = zs[0], zhi = zs[1];
   R.zoom = [zlo, zhi];
   // The spectrum over the close-up, its channels labelled in the strip above.
-  drawSpec($('#specz-c'), sticks, Object.assign({}, R, { span: [zlo, zhi] }), [], true);
+  drawTrace(sticks);
   const zc = $('#wfz-c'), hv = S.hover && S.hover.key === 'zoom' ? S.hover : null;
   // As many rows as its height takes: a taller close-up shows more time.
   const zt = R.ztimes || [], ZR = zoomRows(zc), zshown = Math.min(zt.length, ZR);
@@ -1432,7 +1455,8 @@ function drawZoom(sticks, R, z) {
   $('#wfz-span').textContent = (zlo / 1e6).toFixed(3) + '–' + (zhi / 1e6).toFixed(3) + ' MHz · the monitored channels and ' + ZOOM_PAD_HZ / 1000 + ' kHz either side · '
     + (zshown >= ZR ? 'the last ' + CloseUp.time(zsec) : 'filling in') + ', newest at the top';
   // What the key and the head line leave out, for anyone who points at them.
-  const fineNow = sticks.some(st => st.z), how = 'The close-up: the trace is ' + (fineNow ? 'the strongest of 50 looks a second over the last 2 s, a point every 0.5 kHz' : 'a look every 2 s')
+  const fineNow = sticks.some(st => st.z), how = 'The close-up: the trace is ' + (sticks.some(st => st.live) ? 'live, about four times a second, a point every 0.5 kHz, with a glow behind it that holds each peak and sinks'
+    : fineNow ? 'the strongest of 50 looks a second over the last 2 s, a point every 0.5 kHz' : 'a look every 2 s')
     + '; the waterfall under it is a row of those every second, newest at the top, kept while this page is open (' + CloseUp.time(ZR) + ' of them fit). Point at a dot, a row or the trace for its frequency, level and time.';
   $('.wfz-head').title = how;
   if ($('#wfz-key')) $('#wfz-key').title = how;
@@ -1725,10 +1749,12 @@ function drawSpec(c, sticks, R, edges, bare) {
   }
   const lh = h > 200 ? 15 : 13, top = bare ? 6 : Math.max(1, rowsEnd.length) * lh + 4, bottom = 16, ph = h - top - bottom;
   // The close-up draws each stick's fine looks where it has them.
-  const fine = (st) => bare && st.z ? st.z : null;
+  const fine = (st) => bare ? st.live || st.z : null, fineFloor = (st) => st.live ? st.live.floor : st.zfloor;
   let peak = 30;
-  for (const st of sticks) { const f = fine(st); if (f) { for (const v of f.db) peak = Math.max(peak, v - st.zfloor); } else for (const v of st.sp.db) peak = Math.max(peak, v - st.floor); }
-  const ymax = Math.ceil(peak / 10) * 10, ymin = -5, Y = (v) => top + ph - (v - ymin) / (ymax - ymin) * ph;
+  for (const st of sticks) { const f = fine(st); if (f) { for (const v of f.glow || f.db) peak = Math.max(peak, f.glow ? v : v - st.zfloor); } else for (const v of st.sp.db) peak = Math.max(peak, v - st.floor); }
+  // The close-up's scale holds a while, or it would jump with every burst.
+  if (bare) S.radio.ztop = LiveTrace.top(S.radio.ztop, peak, Date.now());
+  const ymax = bare ? S.radio.ztop.v : Math.ceil(peak / 10) * 10, ymin = -5, Y = (v) => top + ph - (v - ymin) / (ymax - ymin) * ph;
   // Slices.
   for (const st of sticks) { g.fillStyle = Charts.alpha(st.color, 0.07); g.fillRect(X(st.lo), top, X(st.hi) - X(st.lo), ph); }
   for (const [a, b] of edges) hatch(g, X(a), X(b), top, top + ph, Charts.alpha('--dim', 0.3), 6, 1);
@@ -1756,7 +1782,15 @@ function drawSpec(c, sticks, R, edges, bare) {
   }
   // The traces.
   for (const st of sticks) {
-    const f = fine(st), db = f ? f.db : st.sp.db, n = db.length, path = new Path2D(), fl = f ? st.zfloor : st.floor;
+    const f = fine(st), db = f ? f.db : st.sp.db, n = db.length, path = new Path2D(), fl = f ? fineFloor(st) : st.floor;
+    // Behind a live trace, its glow: the strongest lately, sinking.
+    if (f && f.glow) {
+      const gp = new Path2D();
+      gp.moveTo(X(f.lo), Y(ymin));
+      for (let i = 0; i < n; i++) gp.lineTo(X(f.lo + i * f.binHz), Y(Math.max(ymin, f.glow[i])));
+      gp.lineTo(X(f.lo + (n - 1) * f.binHz), Y(ymin)); gp.closePath();
+      g.fillStyle = Charts.alpha(st.color, 0.28); g.fill(gp);
+    }
     for (let i = 0; i < n; i++) {
       const x = X(f ? f.lo + i * f.binHz : st.lo + i / (n - 1) * (st.hi - st.lo)), y = Y(Math.max(ymin, db[i] - fl));
       i ? path.lineTo(x, y) : path.moveTo(x, y);
@@ -2285,7 +2319,7 @@ function wireSurvey() {
 
 async function refresh() {
   try {
-    S.status = await api('/api/status');
+    S.status = await api('/api/status' + (wantsLive() ? '?live=' + encodeURIComponent(S.liveId) : ''));
     S.loginAll = !!(S.status.auth && S.status.auth.all);
     S.okAt = Date.now();
     // A new version, installed from Flood-Net or overnight, is every open
@@ -2321,6 +2355,9 @@ function connectEvents() {
     const o = JSON.parse(e.data), b = S.bursts.find(x => x.t === o.t && x.receiver === o.receiver);
     if (b) { b.read = o.read; if (o.heard) b.heard = o.heard; renderCharts(); }
   });
+  // This stream's number: the live trace is asked for by it (wantsLive).
+  es.addEventListener('hello', (e) => { S.liveId = JSON.parse(e.data).id; if (S.status) refresh(); });
+  es.addEventListener('live-trace', (e) => onLiveTrace(JSON.parse(e.data)));
   es.addEventListener('tick', () => refresh());
   es.addEventListener('devices', () => refresh());
   // Approved: the settings page shows the token as set, without a reload.
@@ -2677,3 +2714,6 @@ function kindShort(kind) {
 // A value as the list shows it: a rain gauge's count without its "tips" (the
 // Type column says rain), so the number has room. Point at the row for the rest.
 function listValue(v) { return String(v).replace(/ tips$/, ''); }
+
+// Back to the tab: what is new, and the live trace again, without waiting for the next tick.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.status) refresh(); });

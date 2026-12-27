@@ -37,6 +37,7 @@ const PREROLL_S = 0.15, HANG_S = 0.25, MAX_CLIP_S = 4;
 const ALERT2_MIN_MS = 100;  // a sync and a first block are 153 ms
 const SPEC_BINS = 256;
 const PEAK_HZ = 50;         // the close-up's own looks: about every 20 ms (0.32)
+const LIVE_LEASE_MS = 5000; // how long one ask for the live trace lasts (0.42)
 
 let audioOn = !!(workerData && workerData.audio);
 let recordOn = !!(workerData && workerData.cfg && workerData.cfg.record);
@@ -136,7 +137,7 @@ parentPort.on('message', (m) => {
   try {
     if (m.type === 'iq') {
       const u8 = new Uint8Array(m.buf);
-      if (pipe.cfg.specHz) peak.feed(u8);
+      if (pipe.cfg.specHz) { peak.feed(u8); liveTick(u8.length >> 1); }
       if (watch) watch.feed(u8);
       else {
         const t0 = shadow ? performance.now() : 0;
@@ -158,6 +159,8 @@ parentPort.on('message', (m) => {
       pipe.configure(Object.assign({}, m.cfg, { audio: audioOn }));
       if (shadow) shadow.pipe.configure(shadowCfg(m.cfg));
       if ('watch' in m.cfg) setWatch(m.cfg.watch);
+    } else if (m.type === 'live') {
+      live.hz = Math.max(1, Math.min(10, Number(m.hz) || 0)); live.until = Date.now() + LIVE_LEASE_MS;
     } else if (m.type === 'reset') {
       pipe.reset(); clip = null; preroll = []; prerollN = 0; processed = 0;
       if (watch) watch.reset();
@@ -176,12 +179,12 @@ parentPort.on('message', (m) => {
 // is held until the next spectrum goes out. The first channel on a stick only
 // (specHz), and on every sample whether or not the pipeline is being fed.
 class PeakLooks {
-  constructor() { this.N = 0; this.ring = null; this.pos = 0; this.fill = 0; this.since = 0; this.hold = null; }
+  constructor() { this.N = 0; this.ring = null; this.pos = 0; this.fill = 0; this.since = 0; this.hold = null; this.quick = null; this.split = false; }
   setup() {
     const N = pipe.cfg.fftSize;
     if (N === this.N && this.win === pipe.win) return;
     this.N = N; this.win = pipe.win; this.ring = new Uint8Array(2 * N); this.pos = 0; this.fill = 0; this.since = 0;
-    this.re = new Float32Array(N); this.im = new Float32Array(N); this.hold = null;
+    this.re = new Float32Array(N); this.im = new Float32Array(N); this.hold = null; this.quick = null;
   }
   feed(u8) {
     this.setup();
@@ -206,20 +209,54 @@ class PeakLooks {
       re[k] = (a - 127.5) * w[k]; im[k] = (b - 127.5) * w[k];
     }
     AlertDsp.fft(re, im);
-    if (!this.hold) this.hold = new Float32Array(N);
-    const h = this.hold;
+    // While someone watches the trace live, into its own hold (takeQuick).
+    const h = this.split ? this.quick || (this.quick = new Float32Array(N)) : this.hold || (this.hold = new Float32Array(N));
     for (let k = 0; k < N; k++) { const pw = re[k] * re[k] + im[k] * im[k]; if (pw > h[k]) h[k] = pw; }
   }
   // dB, negative frequencies first (as the pipeline's spectrum), and start again.
   take() {
+    this.merge();
     const h = this.hold; if (!h) return null;
     this.hold = null;
+    return this.db(h);
+  }
+  // The same for the looks since the last takeQuick: the live trace's, several
+  // a second. They count towards the next take() as well.
+  takeQuick() {
+    const q = this.quick; if (!q) return null;
+    this.merge();
+    return this.db(q);
+  }
+  merge() {
+    const q = this.quick, h = this.hold; if (!q) return;
+    this.quick = null;
+    if (!h) { this.hold = q.slice(); return; }
+    for (let k = 0; k < q.length; k++) if (q[k] > h[k]) h[k] = q[k];
+  }
+  db(h) {
     const N = this.N, half = N >> 1, out = new Float32Array(N), s = pipe.specNorm;
     for (let k = 0; k < N; k++) out[k] = 10 * Math.log10(h[(k + half) % N] * s + 1e-20);
     return out;
   }
 }
 const peak = new PeakLooks();
+
+// The live trace (0.42): while a page shows the close-up, the strongest of the
+// looks since the last, hz times a second, counted in samples. The looks are
+// taken anyway, so what it adds is one conversion to dB and one message each.
+// It is asked for every couple of seconds and stops by itself when that stops.
+const live = { hz: 0, until: 0, n: 0 };
+function liveTick(samples) {
+  const on = live.hz > 0 && Date.now() < live.until;
+  if (on !== peak.split) { peak.split = on; live.n = 0; }
+  if (!on) return;
+  const every = pipe.cfg.deviceRate / live.hz;
+  live.n += samples;
+  if (live.n < every) return;
+  live.n = live.n >= 2 * every ? 0 : live.n - every;
+  const db = peak.takeQuick();
+  if (db) parentPort.postMessage({ type: 'live', db }, [db.buffer]);
+}
 
 // Each burst's carrier offset, from the pipeline's discriminator (lib/devices/carrier.js).
 const meter = new CarrierMeter(pipe, AlertDsp.FS_BB);

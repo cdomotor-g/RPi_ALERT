@@ -200,6 +200,8 @@ const LOCK_STEP_MS = 30000, LOCK_MAX_MS = 15 * 60 * 1000;
 const FAILS_FORGET_MS = 60 * 60 * 1000;
 // A live stream is sent a line this often, so that nothing between closes it for being quiet.
 const KEEP_ALIVE_MS = 25000;
+// How long a page's word that it shows the live trace lasts: it asks for a status every 2 s.
+const LIVE_WANT_MS = 6000;
 // A live stream that was ended and has not taken the end — its reader has stopped reading — is closed after this long.
 const END_GRACE_MS = 5000;
 
@@ -230,6 +232,8 @@ class WebServer {
     this.sessions = new Map();   // id → expiry
     this.fails = new Map();      // ip → { n, until }
     this.clients = new Set();
+    this.live = { pages: 0, hz: 0 };
+    agent.web = this;           // for the heartbeat (lib/remote.js)
     this.server = null;
     this.port = null;
     this.also = null;            // web.bind's own address, beside 127.0.0.1
@@ -409,7 +413,8 @@ class WebServer {
     a.on('survey', () => this.broadcast('survey', {}));
     a.on('burst', (b) => this.broadcast('burst', b));
     a.on('burst-outcome', (o) => this.broadcast('burst-outcome', o));
-    a.on('tick', () => this.broadcast('tick', { t: Date.now() }));
+    a.on('tick', () => { this.broadcast('tick', { t: Date.now() }); this.askLive(); });
+    a.on('live-trace', (t) => this.sendLive(t));
     let devTimer = null;
     a.on('devices', () => { if (!devTimer) devTimer = setTimeout(() => { devTimer = null; this.broadcast('devices', {}); }, 500); });
     logm.on((line) => this.broadcast('log', line, true));
@@ -419,6 +424,31 @@ class WebServer {
     });
     this.keepAlive = setInterval(() => { this.sweep(); for (const c of this.clients) this.send(c, ': keep-alive\n\n'); }, this.keepAliveMs);
     this.keepAlive.unref();
+  }
+
+  // The close-up's live trace (0.42). A page showing it says so with each
+  // status it asks for, by the number its live stream was given: the sticks
+  // are asked for the trace while any does, and only those streams get it.
+  liveClients() { const now = Date.now(); return [...this.clients].filter(c => c._liveUntil > now); }
+  wantLive(id) {
+    for (const c of this.clients) if (c._id === id) {
+      const fresh = !(c._liveUntil > Date.now());
+      c._liveUntil = Date.now() + LIVE_WANT_MS;
+      if (fresh) this.askLive();
+      return;
+    }
+  }
+  askLive() {
+    const n = this.liveClients().length, sdrs = this.agent.devices && this.agent.devices.sdrs;
+    let hz = 0;
+    if (n && sdrs) for (const s of sdrs.values()) hz = Math.max(hz, s.askLive());
+    this.live = { pages: n, hz };
+  }
+  // One that has not taken the last is left out of this one: a slow link
+  // shows fewer, and nothing piles up on the Pi.
+  sendLive(t) {
+    const msg = 'event: live-trace\ndata: ' + JSON.stringify(t) + '\n\n';
+    for (const c of this.liveClients()) if (!c.writableLength) this.send(c, msg);
   }
 
   // With a login for everything (web.requireLogin "all") a live stream lasts
@@ -589,6 +619,7 @@ class WebServer {
     if (all && needAuth()) return;
 
     if (p === '/api/status' && req.method === 'GET') {
+      if (url.searchParams.get('live')) this.wantLive(url.searchParams.get('live'));
       const s = await a.status();
       s.auth = { authed, local, lan: local || this.onLan(req), passwordSet: !!web.passwordHash };
       if (all) s.auth.all = true;   // for the page: when its live stream is refused, the login has ended
@@ -1048,6 +1079,8 @@ class WebServer {
     res._ip = ip;
     res._local = local;
     res._session = local ? null : this.session(req);
+    res._id = crypto.randomBytes(9).toString('base64url');
+    res.write('event: hello\ndata: ' + JSON.stringify({ id: res._id }) + '\n\n');
     this.clients.add(res);
     req.on('close', () => this.clients.delete(res));
     // Whatever goes wrong on one stream ends that stream, and nothing else.
