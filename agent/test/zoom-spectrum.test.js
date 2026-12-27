@@ -103,17 +103,72 @@ test('the close-up: 5 px a second, and each burst where its middle fell', () => 
   assert.equal(CloseUp.rows(100, 360), 60);
   assert.equal(CloseUp.rows(2000, 360), 360);
   assert.deepEqual([200, 180, 64, 45].map(CloseUp.time), ['3 min 20 s', '3 min', '1 min', '50 s']);
-  const T0 = 1e12, ztimes = Array.from({ length: 30 }, (_, i) => T0 - i * 1000);
-  const b = (t, ms) => ({ hz: 151.5e6, b: { t: T0 - t, ms } });
-  const at = (marks, rows) => CloseUp.marks({ ztimes, marks }, rows || 200).map(m => m.row);
-  // Two bursts in one second, and two either side of a row's edge.
-  assert.deepEqual(at([b(400, 200), b(700, 200), b(2900, 0), b(3100, 0)]), [0.5, 0.8, 2.9, 3.1]);
-  // Whatever order they came in, newest first.
-  assert.deepEqual(at([b(5000, 0), b(1500, 0)]), [1.5, 5]);
-  // Just decoded, its row not here yet: at the top. Past the foot, or older than the rows kept: not drawn.
-  assert.deepEqual(at([b(-600, 0)]), [0]);
-  assert.deepEqual(at([b(-5000, 0)]), []);
-  assert.deepEqual(at([b(12500, 0)], 10), []);
-  assert.deepEqual(at([b(60000, 0)]), []);
+  const T0 = 1e12, b = (t, ms) => ({ hz: 151.5e6, b: { t: T0 - t, ms } });
+  // The same whether its rows are a second each, four a second, or some of each.
+  const every = (s, n) => Array.from({ length: n / s }, (_, i) => ({ t: T0 - i * s * 1000, s }));
+  const mixed = every(0.25, 4).concat(every(1, 30).filter(r => r.t <= T0 - 4000));
+  for (const zrows of [every(1, 30), every(0.25, 30), mixed]) {
+    const at = (marks, sec) => CloseUp.marks({ zrows, marks }, sec || 200).map(m => +m.row.toFixed(6));
+    // Two bursts in one second, and two either side of a second's edge.
+    assert.deepEqual(at([b(400, 200), b(700, 200), b(2900, 0), b(3100, 0)]), [0.5, 0.8, 2.9, 3.1]);
+    // Whatever order they came in, newest first.
+    assert.deepEqual(at([b(5000, 0), b(1500, 0)]), [1.5, 5]);
+    // Just decoded, its row not here yet: at the top. Past the foot, or older than the rows kept: not drawn.
+    assert.deepEqual(at([b(-600, 0)]), [0]);
+    assert.deepEqual(at([b(-5000, 0)]), []);
+    assert.deepEqual(at([b(12500, 0)], 10), []);
+    assert.deepEqual(at([b(60000, 0)]), []);
+    // A decoder 3 s behind said it late: where it was on the air.
+    assert.deepEqual(at([{ hz: 1, b: { t: T0 - 1000, endT: T0 - 4000, ms: 0 } }]), [4]);
+  }
   assert.deepEqual(CloseUp.marks({ marks: [b(0, 0)] }, 10), []);
+});
+
+test('the close-up: a column a bin, none of them wider than it is', () => {
+  const span = [1000000, 1004000], n = CloseUp.cols([0, 500000], 500);
+  assert.equal(n, 1000);
+  assert.equal(CloseUp.cols([0, 500000]), 480);
+  const db = [-60, -60, -20, -60, -50, -60, -60, -60];
+  assert.deepEqual(Array.from(CloseUp.cut(db, 1000000, 500, -60, span, 8)), [0, 0, 40, 0, 10, 0, 0, 0]);
+  assert.deepEqual(Array.from(CloseUp.cut(db, 1000000, 500, -60, span, 4)), [0, 40, 10, 0], 'fewer columns: the strongest in each');
+  // A stick that reaches only part of it.
+  assert.deepEqual(Array.from(CloseUp.cut([-50, -60], 1003000, 500, -60, span, 8)), [NaN, NaN, NaN, NaN, NaN, NaN, 10, 0]);
+});
+
+test('the close-up: the live traces are its rows, and the row a second fills what they leave', () => {
+  const T0 = 1e12, row = (...v) => Float32Array.from(v), R = [], show = () => R.map(r => [r.t - T0, +r.s.toFixed(3), ...r.db]);
+  // Before the page is live: a row a second.
+  CloseUp.second(R, T0, row(1, 1)); CloseUp.second(R, T0 + 1000, row(2, 2));
+  // Live from half way through the next.
+  CloseUp.live(R, 'a', T0 + 1750, 0.25, row(5, NaN));
+  CloseUp.live(R, 'a', T0 + 2000, 0.25, row(6, NaN));
+  CloseUp.second(R, T0 + 2000, row(3, 3));
+  assert.deepEqual(show(), [[2000, 0.25, 6, 3], [1750, 0.25, 5, 3], [1500, 0.5, 3, 3], [1000, 1, 2, 2], [0, 1, 1, 1]]);
+  // A second the live ones cover adds no row; another stick's of the same moment joins it.
+  for (let i = 1; i <= 4; i++) { CloseUp.live(R, 'a', T0 + 2000 + i * 250, 0.25, row(7, 1)); CloseUp.live(R, 'b', T0 + 2060 + i * 250, 0.25, row(NaN, 8)); }
+  CloseUp.second(R, T0 + 3000, row(9, 9));
+  assert.equal(R.length, 9);
+  assert.deepEqual(show().slice(0, 2), [[3000, 0.25, 7, 8], [2750, 0.25, 7, 8]]);
+  // The page hidden for two seconds, then back: they go in where they belong.
+  CloseUp.live(R, 'a', T0 + 5250, 0.25, row(7, 1));
+  CloseUp.second(R, T0 + 4000, row(4, 4)); CloseUp.second(R, T0 + 5000, row(5, 5));
+  assert.deepEqual(show().slice(0, 4).map(r => r.slice(0, 3)), [[5250, 0.25, 7], [5000, 1, 5], [4000, 1, 4], [3000, 0.25, 7]]);
+  // By the second down from the top, and no more kept than asked.
+  assert.equal(CloseUp.at(R, 0.1).t, T0 + 5250);
+  assert.equal(CloseUp.at(R, 1.3).t, T0 + 4000);
+  assert.equal(CloseUp.at(R, 60), null);
+  CloseUp.trim(R, 2);
+  assert.deepEqual(show().map(r => r[0]), [5250, 5000, 4000]);
+});
+
+test('the stick: what a decoder says late is timed when it was on the air', () => {
+  const s = Object.create(SdrSession.prototype), got = [], ch = { backlog: 2048000, counts: { bursts: 0 } };
+  s.bytesPerSec = 2048000;
+  s.spectrumSource = () => ch; s.holdSpectrum = () => {}; s.cfg = () => ({}); s.tuneHelp = { burst() {} };
+  s.agent = { deviceEvent: (_, type, d) => got.push(d) };
+  const now = Date.now();
+  s.onWorker(ch, { type: 'spectrum', peak: new Float32Array(4) });
+  s.onWorker(ch, { type: 'burst', ms: 300, peakDb: -20, nfDb: -60 });
+  assert.ok(Math.abs(now - 1000 - s.peakTs[0]) < 200);
+  assert.ok(Math.abs(now - 1100 - got[0].endT) < 200);
 });

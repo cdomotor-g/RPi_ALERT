@@ -79,8 +79,9 @@ test('the stick: two a second while a decoder is close to losing samples, none w
 test('the stick\'s live trace, packed, comes back to within a quarter of a dB on the page', () => {
   const { s, got } = stick(), db = new Float32Array(2048).fill(-61.3);
   db[1024 - Math.round(50000 / (RATE / 2048))] = -12.4;   // 151.5 MHz: 50 kHz below the centre
-  s.onLive(db);
+  s.onLive(db, 250);
   assert.equal(got[0][0], 'live-trace');
+  assert.ok(got[0][1].ms === 250 && Math.abs(got[0][1].t - Date.now()) < 1000, 'when, for its row of waterfall');
   const st = LiveTrace.next(null, got[0][1], 1000), i = Math.round((151.5e6 - st.lo) / st.binHz);
   assert.ok(Math.abs(st.db[i] + 12.4) <= 0.26, String(st.db[i]));
   assert.ok(Math.abs(st.db[i + 5] + 61.3) <= 0.26);

@@ -236,16 +236,68 @@ const Charts = (() => {
     g.clearRect(0, 0, c.width, c.height);
     const full = Math.max(1, c.dataset.rows || rows.length);
     g.drawImage(off, 0, 0, c.width, c.height * Math.min(1, rows.length / full));
-    if (cursor && cursor.x >= 0 && cursor.x <= 1) {
-      const x = Math.round(cursor.x * c.width) + 0.5;
-      g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = dpr; g.setLineDash([3 * dpr, 3 * dpr]);
-      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.height); g.stroke(); g.setLineDash([]);
-      if (cursor.row != null && cursor.row < rows.length) {
-        const y = (cursor.row + 0.5) / full * c.height;
-        g.beginPath(); g.arc(x, y, 4 * dpr, 0, 7); g.stroke();
-      }
-    }
+    if (cursor) crosshair(g, c, cursor.x, cursor.row != null && cursor.row < rows.length ? (cursor.row + 0.5) / full : null, dpr);
   }
 
-  return { draw, waterfall, showTip, hideTip, alpha, hhmm, MIN };
+  // The close-up's (0.44): rows of { s, db }, newest first, over `seconds` from
+  // the top, each on the screen's own pixels so its edges are sharp; only
+  // across, between one bin and the next, is it eased. A signal is at least
+  // FINE_PX high: most bursts are a third of a second, a thread at this scale.
+  const FINE_PX = 4, FINE_DB = 10;
+  const LUT = new Uint32Array(256);
+  { const b = new Uint8ClampedArray(LUT.buffer); for (let i = 0; i < 256; i++) b.set([...ramp(i / 255), 255], i * 4); }
+  let fineOff = null;
+  function waterfallFine(c, rows, seconds, lo, hi, cursor) {
+    const dpr = window.devicePixelRatio || 1, W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
+    if (!W || !H) return;
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const n = rows.length ? rows[0].db.length : 0;
+    if (n) {
+      const img = new ImageData(n, H), px = new Uint32Array(img.data.buffer), k = 255 / (hi - lo);
+      const min = Math.round(FINE_PX * dpr), from = new Int32Array(n).fill(-1);
+      // The signal in column i from y0 up to y1, made taller about its middle.
+      const tall = (i, y0, y1) => {
+        const top = Math.max(0, y0 - ((min - y1 + y0) >> 1)), foot = Math.min(H, top + min);
+        for (let y = top; y < y0; y++) px[y * n + i] = px[y0 * n + i];
+        for (let y = y1; y < foot; y++) px[y * n + i] = px[(y1 - 1) * n + i];
+      };
+      const thin = [];
+      let sec = 0, last = 0;
+      for (const r of rows) {
+        const y0 = Math.round(sec / seconds * H);
+        if (y0 >= H) break;
+        sec += r.s;
+        const y1 = Math.min(H, Math.max(y0 + 1, Math.round(sec / seconds * H)));
+        for (let i = 0, at = y0 * n; i < n; i++, at++) {
+          const v = r.db[i];
+          if (v === v) px[at] = LUT[Math.max(0, Math.min(255, Math.round((v - lo) * k)))];
+          if (v >= FINE_DB) { if (from[i] < 0) from[i] = y0; } else if (from[i] >= 0) { if (y0 - from[i] < min) thin.push(i, from[i], y0); from[i] = -1; }
+        }
+        for (let y = y0 + 1; y < y1; y++) px.copyWithin(y * n, y0 * n, (y0 + 1) * n);
+        last = y1;
+      }
+      for (let i = 0; i < n; i++) if (from[i] >= 0 && last - from[i] < min) thin.push(i, from[i], last);
+      for (let j = 0; j < thin.length; j += 3) tall(thin[j], thin[j + 1], thin[j + 2]);
+      if (!fineOff) fineOff = document.createElement('canvas');
+      fineOff.width = n; fineOff.height = H;
+      fineOff.getContext('2d').putImageData(img, 0, 0);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(fineOff, 0, 0, W, H);
+    }
+    if (cursor) crosshair(g, c, cursor.x, cursor.sec == null || cursor.sec >= seconds ? null : cursor.sec / seconds, dpr);
+  }
+
+  // A frequency down a waterfall (x: 0–1 across), and a place on it (y: 0–1 down, or null).
+  function crosshair(g, c, x, y, dpr) {
+    if (!(x >= 0 && x <= 1)) return;
+    const px = Math.round(x * c.width) + 0.5;
+    g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = dpr; g.setLineDash([3 * dpr, 3 * dpr]);
+    g.beginPath(); g.moveTo(px, 0); g.lineTo(px, c.height); g.stroke(); g.setLineDash([]);
+    if (y != null) { g.beginPath(); g.arc(px, y * c.height, 4 * dpr, 0, 7); g.stroke(); }
+  }
+
+  return { draw, waterfall, waterfallFine, showTip, hideTip, alpha, hhmm, MIN };
 })();

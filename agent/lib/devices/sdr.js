@@ -75,6 +75,7 @@ const MAX_RETARGETS = 4;
 // to see. A look is one 2048-point FFT. At the slower rate for a minute once a
 // decoder's queue is half way to where samples would be dropped.
 const LIVE_HZ = 4, LIVE_SLOW_HZ = 2, LIVE_LOOKS_HZ = 25, LIVE_FFT = 2048;
+const CLOSE_MS = 100;       // a burst is over once it has been quiet this long (alert-dsp.js)
 const LIVE_LEASE_MS = 5000, LIVE_SLOW_MS = 60000;
 const ZOOM_PAD_HZ = 30e3;   // the dashboard's close-up: this much either side of the outermost channels
 // Seconds of samples a decoder may fall behind before its input is dropped:
@@ -780,6 +781,11 @@ class SdrSession extends EventEmitter {
     }
   }
 
+  // How far behind the air a channel's decoder is, ms: what it has been sent
+  // and not yet read. A burst decode holds it up for seconds on a Pi, and what
+  // it says next is that old; the live trace is not (0.44).
+  behind(ch) { return this.bytesPerSec ? Math.round(ch.backlog / this.bytesPerSec * 1000) : 0; }
+
   // From one channel's decoder.
   onWorker(ch, m) {
     if (m.type === 'fed') { ch.backlog = Math.max(0, ch.backlog - m.bytes); return; }
@@ -791,7 +797,7 @@ class SdrSession extends EventEmitter {
         // which asks every 2 s, misses none of them.
         if (m.peak) {
           this.peaks = [this.peaks && this.peaks.length ? this.peaks[this.peaks.length - 1] : null, m.peak].filter(Boolean);
-          this.peakTs = [this.peakTs && this.peakTs.length ? this.peakTs[this.peakTs.length - 1] : null, Date.now()].slice(-this.peaks.length);
+          this.peakTs = [this.peakTs && this.peakTs.length ? this.peakTs[this.peakTs.length - 1] : null, Date.now() - this.behind(ch)].slice(-this.peaks.length);
         }
         this.spectrum = m; this.holdSpectrum(m);
       }
@@ -805,7 +811,8 @@ class SdrSession extends EventEmitter {
       const peak = round(m.peakDb), nf = round(m.nfDb);
       ch.lastBurst = { t: Date.now(), ms: m.ms, peakDb: peak, nfDb: nf, snrDb: peak != null && nf != null ? round(peak - nf) : null };
       this.tuneHelp.burst(peak, this.cfg().gainDb);
-      this.agent.deviceEvent(ch, 'burst', { ms: m.ms, peakDb: m.peakDb, nfDb: m.nfDb });
+      // endT: when it ended on the air, for its place on the close-up waterfall.
+      this.agent.deviceEvent(ch, 'burst', { ms: m.ms, peakDb: m.peakDb, nfDb: m.nfDb, endT: Date.now() - this.behind(ch) - CLOSE_MS });
       return;
     }
     if (m.type === 'watchCheck') { ch.onWatchCheck(m); return; }
@@ -870,11 +877,12 @@ class SdrSession extends EventEmitter {
     if (l.n < every) return;
     l.n = l.n >= 2 * every ? 0 : l.n - every;
     const db = l.looks.take(norm);
-    if (db) this.onLive(db);
+    if (db) this.onLive(db, 1000 / l.hz);
   }
 
-  // One live trace, cut to the close-up, a byte a bin in half dB over `base`.
-  onLive(db) {
+  // One live trace, cut to the close-up, a byte a bin in half dB over `base`:
+  // the strongest over the `ms` up to `t`, the page's row of waterfall (0.44).
+  onLive(db, ms) {
     const c = this.cfg(), cut = this.zoomCut(c, db.length, c.sampleRate);
     if (!cut) return;
     let base = Infinity;
@@ -882,7 +890,7 @@ class SdrSession extends EventEmitter {
     base = Math.max(-200, Math.floor(base));
     const bins = Buffer.alloc(cut.i1 - cut.i0 + 1);
     for (let i = 0; i < bins.length; i++) bins[i] = Math.max(0, Math.min(255, Math.round((db[cut.i0 + i] - base) * 2)));
-    this.agent.emit('live-trace', { key: this.key, lo: cut.lo, binHz: cut.binHz, base, bins: bins.toString('base64') });
+    this.agent.emit('live-trace', { key: this.key, t: Date.now(), ms, lo: cut.lo, binHz: cut.binHz, base, bins: bins.toString('base64') });
   }
 
   // The slice's spectrum, the strongest each bin has been since MegaNet last
