@@ -494,6 +494,7 @@ function renderCharts(now) {
 }
 
 function drawCharts() {
+  if (S.tab === 'dash') fitWide();
   $$('[data-win]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.win === S.win)));
   if (S.tab === 'dash') { drawRadio(); renderRxList(); renderPi(); renderLastBursts(); if (typeof renderOverviewExtras === 'function') renderOverviewExtras(); if (typeof renderKinds === 'function') renderKinds(); }
   if (S.tab === 'bursts') { renderBursts(); renderBurstRows(); }
@@ -514,6 +515,29 @@ function renderBursts() {
     $('#burst-count').textContent = n ? '(' + n + ' in ' + S.win.replace('h', ' h') + ')' : '';
     $('#burst-note').textContent = 'Every receiver together, ' + Math.round(w.bucket / MIN) + ' minutes a bar: bursts (pale) and the readings decoded from them (green).';
   }
+}
+
+// On a wide screen the page down to the foot of Heard, by kind fits the window
+// (0.41): the Radio card and This Pi take the height that is left, their
+// waterfall, plot and stations by the hour with it, never less than FIT_MIN.
+// The kiosk, too short for that, and cards standing one under another keep
+// their own heights.
+const FIT_MIN = 760, FIT_MAX = 1250;
+function fitWide() {
+  const duo = $('.duo'), kinds = $('#kinds-card');
+  if (!duo || !kinds || typeof HRS === 'undefined') return;
+  let h = 0;
+  if (window.matchMedia('(min-width: 1600px)').matches && !$('#radio').hidden) {
+    h = Math.floor(window.innerHeight - (duo.getBoundingClientRect().top + window.scrollY) - kinds.offsetHeight - 12 - 6);
+    h = KIOSK && h < FIT_MIN ? 0 : Math.max(FIT_MIN, Math.min(FIT_MAX, h));
+  }
+  if (Number(duo.dataset.h || 0) === h) return;
+  duo.dataset.h = h;
+  duo.classList.toggle('fit', h > 0);
+  duo.style.height = h ? h + 'px' : '';
+  // Whole rows of stations: about two fifths of the card, the plot the rest.
+  const rowH = HRS.rowH, rows = h ? Math.max(10, Math.min(28, Math.floor((h - 330) / 1.7 / rowH))) : 0;
+  $('#hrs-box').style.height = h ? HRS.head + rows * rowH + 'px' : '';
 }
 
 // ── bursts as a table: the Overview's last ten, the Bursts tab's last 200 ──
@@ -1120,14 +1144,14 @@ function channelTable(d) {
 // whole window's rows, cut down.
 
 const WF_ROWS = 120, WF_COLS = 720, ZW_COLS = 480;
-// The rows kept: the whole window shows WF_ROWS of them; the close-up as many
-// as its height takes (zoomRows), up to ZMAX_ROWS (12 min).
+// The rows kept, for each: the whole window shows WF_ROWS of them (one every
+// 2 s); the close-up, a row a second (0.41), as many as its height takes.
 const ZMAX_ROWS = 360;
-// How many rows the close-up shows: one every 2 s at about 2.5 px a row, so a
-// taller close-up (a wide screen, stretched to the card beside it) shows more
-// minutes rather than fatter rows. Never fewer than the whole window's.
-function zoomRows(zc) { const h = (zc && zc.clientHeight) || 300; return Math.max(WF_ROWS, Math.min(ZMAX_ROWS, Math.round(h / 2.5))); }
+const zoomRows = (zc) => CloseUp.rows((zc && zc.clientHeight) || 300, ZMAX_ROWS);
 S.radio = { sig: '', rows: [], times: [], span: null, hi: 30, last: '', burstT: Date.now() };
+
+// The quietest fifth of a row of dB: its noise floor.
+function fifth(db) { return Array.from(db).sort((a, b) => a - b)[Math.floor(db.length * 0.2)]; }
 
 // The sticks with a spectrum now, each with its colour, slice and noise floor (its quietest fifth).
 function radioSticks() {
@@ -1139,7 +1163,7 @@ function radioSticks() {
     const mid = SdrPlan.USABLE * sp.rate / 2;
     const z = sp.zoom && sp.zoom.db && sp.zoom.db.length ? sp.zoom : null;
     out.push({ d, sp, color: stickColor(d), floor: sorted[Math.floor(sorted.length * 0.2)], lo: sp.centerHz - sp.rate / 2, hi: sp.centerHz + sp.rate / 2,
-      mlo: sp.centerHz - mid, mhi: sp.centerHz + mid, z, zfloor: z ? Array.from(z.db).sort((a, b) => a - b)[Math.floor(z.db.length * 0.2)] : null });
+      mlo: sp.centerHz - mid, mhi: sp.centerHz + mid, z, zfloor: z ? fifth(z.db) : null });
   }
   return out;
 }
@@ -1178,15 +1202,38 @@ function levelAt(st, hz) {
 }
 
 // dB over a stick's fine floor, the strongest of its fine bins from a to b
-// Hz; null where its fine looks do not reach.
-function zoomLevel(st, a, b) {
+// Hz; null where its fine looks do not reach. look: one second of them
+// (zoomLooks), else the strongest of the last two.
+function zoomLevel(st, a, b, look) {
   const z = st.z;
   if (!z) return null;
-  const n = z.db.length, i0 = Math.round((a - z.lo) / z.binHz), i1 = Math.max(i0, Math.round((b - z.lo) / z.binHz));
+  const db = look ? look.db : z.db, n = db.length, i0 = Math.round((a - z.lo) / z.binHz), i1 = Math.max(i0, Math.round((b - z.lo) / z.binHz));
   if (i1 < 0 || i0 > n - 1) return null;
   let mx = -Infinity;
-  for (let i = Math.max(0, i0); i <= Math.min(n - 1, i1); i++) if (z.db[i] > mx) mx = z.db[i];
-  return mx - st.zfloor;
+  for (let i = Math.max(0, i0); i <= Math.min(n - 1, i1); i++) if (db[i] > mx) mx = db[i];
+  return mx - (look ? look.floor : st.zfloor);
+}
+
+// The close-up's new rows in this status, oldest first: one for each second
+// the Pi looked (its last two), each { t, of: a stick → its look }. One the
+// page already has is left out. From sticks without fine looks, the whole
+// window's row stands for both seconds.
+function zoomLooks(sticks, last, now) {
+  const fine = sticks.filter(st => st.z && st.z.looks && st.z.looks.length);
+  if (!fine.length) return [{ t: now - 1000, of: null }, { t: now, of: null }];
+  const out = [];
+  for (let k = 2; k >= 1; k--) {
+    const of = new Map();
+    let t = 0;
+    for (const st of fine) {
+      const l = st.z.looks[st.z.looks.length - k];
+      if (!l) continue;
+      of.set(st, { db: l.db, floor: fifth(l.db) });
+      if (l.t > t) t = l.t;
+    }
+    if (of.size && t > (last || 0) + 300) { out.push({ t, of }); last = t; }
+  }
+  return out;
 }
 
 function collectSpectra() {
@@ -1194,7 +1241,7 @@ function collectSpectra() {
   if (!sticks.length) return;
   const lo = Math.min(...sticks.map(s => s.lo)), hi = Math.max(...sticks.map(s => s.hi)), zs = zoomSpan(sticks, { span: [lo, hi] });
   const sig = sticks.map(s => s.d.key + ':' + s.sp.centerHz + ':' + s.sp.rate).join('|') + '|' + (zs ? zs.join(':') : '');
-  if (sig !== R.sig) Object.assign(R, { sig, rows: [], zrows: [], times: [], marks: [], span: [lo, hi], zspan: zs, zhi: 30, last: '', burstT: Date.now() - 2000 });
+  if (sig !== R.sig) Object.assign(R, { sig, rows: [], zrows: [], ztimes: [], times: [], marks: [], span: [lo, hi], zspan: zs, zhi: 30, last: '', burstT: Date.now() - 2000 });
   const fp = sticks.map(s => s.sp.db.slice(0, 6).join(',') + s.sp.db[s.sp.db.length >> 1]).join('|');
   if (fp === R.last) return;
   R.last = fp;
@@ -1228,21 +1275,21 @@ function collectSpectra() {
     if (snr > top) top = snr;
   }
   if (S.bursts.length) R.burstT = Math.max(R.burstT, S.bursts[0].t);
-  // The close-up's row: the fine looks where there are any, else this row cut down.
-  if (zs) {
-    const zrow = new Float32Array(ZW_COLS), cw = (zs[1] - zs[0]) / ZW_COLS, fine = sticks.some(st => st.z);
+  // The close-up's rows, one a second: the fine looks where there are any, else this row cut down.
+  if (zs) for (const look of zoomLooks(sticks, R.ztimes[0], rowT)) {
+    const zrow = new Float32Array(ZW_COLS), cw = (zs[1] - zs[0]) / ZW_COLS;
     let ztop = 20;
     for (let j = 0; j < ZW_COLS; j++) {
       const a = zs[0] + j * cw;
       let v = NaN;
-      if (fine) for (const st of sticks) { const x = zoomLevel(st, a, a + cw); if (x != null && !(x <= v)) v = x; }
+      if (look.of) for (const [st, l] of look.of) { const x = zoomLevel(st, a, a + cw, l); if (x != null && !(x <= v)) v = x; }
       else v = row[Math.min(WF_COLS - 1, Math.floor((a + cw / 2 - lo) / (hi - lo) * WF_COLS))];
       zrow[j] = v;
       if (v > ztop) ztop = v;
     }
-    R.zrows.unshift(zrow);
-    if (R.zrows.length > ZMAX_ROWS) R.zrows.length = ZMAX_ROWS;
-    R.zhi = R.zrows.length > 1 ? R.zhi * 0.85 + Math.min(60, ztop) * 0.15 : Math.min(60, ztop);
+    R.zrows.unshift(zrow); R.ztimes.unshift(look.t);
+    if (R.zrows.length > ZMAX_ROWS) { R.zrows.length = ZMAX_ROWS; R.ztimes.length = ZMAX_ROWS; }
+    R.zhi = R.zrows.length > 1 ? R.zhi * 0.92 + Math.min(60, ztop) * 0.08 : Math.min(60, ztop);
   }
   R.rows.unshift(row); R.times.unshift(rowT);
   if (R.rows.length > ZMAX_ROWS) { R.rows.length = ZMAX_ROWS; R.times.length = ZMAX_ROWS; }
@@ -1325,7 +1372,7 @@ function zoomSpan(sticks, R) {
 // over the waterfall's time (the newest row to the oldest). Steady, where the
 // last one heard would flicker. → [{ name, n, of, maybe, others }|null] per channel.
 function channelRepeaters(chans, R) {
-  const t0 = R.times && R.times.length ? R.times[Math.min(R.times.length, R.zshow || WF_ROWS) - 1] : 0;
+  const t0 = R.ztimes && R.ztimes.length ? R.ztimes[Math.min(R.ztimes.length, R.zshow || WF_ROWS) - 1] : 0;
   const tally = chans.map(() => ({ by: {}, of: 0, maybe: {} }));
   for (const r of S.readings) {
     const t = r.burstT || r.t;
@@ -1378,15 +1425,15 @@ function drawZoom(sticks, R, z) {
   // The spectrum over the close-up, its channels labelled in the strip above.
   drawSpec($('#specz-c'), sticks, Object.assign({}, R, { span: [zlo, zhi] }), [], true);
   const zc = $('#wfz-c'), hv = S.hover && S.hover.key === 'zoom' ? S.hover : null;
-  // As many rows as its height takes: a taller close-up shows more minutes.
-  const ZR = zoomRows(zc), zshown = R.times.length ? Math.min(R.times.length, ZR) : 0;
+  // As many rows as its height takes: a taller close-up shows more time.
+  const zt = R.ztimes || [], ZR = zoomRows(zc), zshown = Math.min(zt.length, ZR);
   R.zshow = ZR;
-  const zsec = zshown > 1 ? Math.round((R.times[0] - R.times[zshown - 1]) / 1000) : 0;
+  const zsec = zshown > 1 ? Math.round((zt[0] - zt[zshown - 1]) / 1000) : 0;
   $('#wfz-span').textContent = (zlo / 1e6).toFixed(3) + '–' + (zhi / 1e6).toFixed(3) + ' MHz · the monitored channels and ' + ZOOM_PAD_HZ / 1000 + ' kHz either side · '
-    + (zsec >= 60 ? 'the last ' + Math.round(zsec / 60) + ' min' : 'filling in') + ', newest at the top';
+    + (zshown >= ZR ? 'the last ' + CloseUp.time(zsec) : 'filling in') + ', newest at the top';
   // What the key and the head line leave out, for anyone who points at them.
   const fineNow = sticks.some(st => st.z), how = 'The close-up: the trace is ' + (fineNow ? 'the strongest of 50 looks a second over the last 2 s, a point every 0.5 kHz' : 'a look every 2 s')
-    + '; the waterfall under it is a row of those every 2 s, newest at the top, kept while this page is open (up to ' + Math.round(ZR * 2 / 60) + ' min). Point at a dot, a row or the trace for its frequency, level and time.';
+    + '; the waterfall under it is a row of those every second, newest at the top, kept while this page is open (' + CloseUp.time(ZR) + ' of them fit). Point at a dot, a row or the trace for its frequency, level and time.';
   $('.wfz-head').title = how;
   if ($('#wfz-key')) $('#wfz-key').title = how;
   zc.dataset.rows = ZR;
@@ -1401,7 +1448,7 @@ function drawZoom(sticks, R, z) {
     g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, H); g.stroke(); g.setLineDash([]);
     g.fillStyle = Charts.alpha(c.st.color, 0.95); g.fillRect(x - dpr, 0, 2 * dpr, 7 * dpr);
   }
-  const marks = (typeof wfMarksInView === 'function' ? wfMarksInView() : []).filter(m => m.row < ZR);
+  const marks = CloseUp.marks(R, ZR);
   const fateOf = (b) => {
     const who = typeof burstWho === 'function' ? burstWho(b) : [];
     if (who.length) return 'ok';
@@ -1416,7 +1463,7 @@ function drawZoom(sticks, R, z) {
   // measured (still decoding, or two carriers in one) is a ring on its channel.
   for (const m of marks) {
     if (m.hz < zlo || m.hz > zhi) continue;
-    const f = fateOf(m.b), off = burstOffHz(m.b), x0 = X(m.hz), x = X(m.hz + (off || 0)), y = (m.row + 0.5) * rowH;
+    const f = fateOf(m.b), off = burstOffHz(m.b), x0 = X(m.hz), x = X(m.hz + (off || 0)), y = m.row * rowH;
     const col = f === 'ok' || f === 'a2' ? '#ffffff' : f === 'rep' ? 'rgba(255,255,255,0.6)' : f === 'bad' ? Charts.alpha('--bad', 1) : 'rgba(255,255,255,0.35)';
     if (off == null) {
       g.strokeStyle = col; g.lineWidth = 1.4 * dpr;
@@ -1513,7 +1560,7 @@ function drawZoom(sticks, R, z) {
   let lastY = -99; const leadMarks = [];
   for (const m of marks) {
     if (m.hz < zlo || m.hz > zhi) continue;
-    let y = under ? lastY + 17 : Math.max(0, (m.row + 0.5) * rh - 8);
+    let y = under ? lastY + 17 : Math.max(0, m.row * rh - 8);
     if (under && lastY < 0) y = 6;
     if (y < lastY + 17) y = lastY + 17;
     if (under ? out.length >= 8 : y > lh - 16) break;
@@ -1638,8 +1685,8 @@ function wireZoomHover() {
     const hz = R.zoom[0] + fx * (R.zoom[1] - R.zoom[0]), row = Math.floor(fy * (R.zshow || WF_ROWS));
     if (!R.zrows || row >= R.zrows.length) { leave(); return; }
     const v = R.zrows[row][Math.min(ZW_COLS - 1, Math.floor(fx * ZW_COLS))];
-    const lines = [(hz / 1e6).toFixed(4) + ' MHz · ' + (v === v ? v.toFixed(1) + ' dB over the floor' : 'no stick hears it'), ago(Date.now() - R.times[row]) + ' (' + new Date(R.times[row]).toLocaleTimeString() + ')'];
-    if (typeof wfHoverLines === 'function') lines.push(...wfHoverLines(row, hz));
+    const lines = [(hz / 1e6).toFixed(4) + ' MHz · ' + (v === v ? v.toFixed(1) + ' dB over the floor' : 'no stick hears it'), ago(Date.now() - R.ztimes[row]) + ' (' + new Date(R.ztimes[row]).toLocaleTimeString() + ')'];
+    if (typeof wfHoverLines === 'function') lines.push(...wfHoverLines(row + 0.5, hz, CloseUp.marks(R, R.zshow || WF_ROWS)));
     const ch = nearestChannel(radioSticks(), hz);
     if (ch) lines.push(Channels.mhz(ch.hz) + ' MHz channel · ' + (FORMAT_NAMES[ch.ch.format] || ch.ch.format));
     const px = ev.clientX - r.left, py = ev.clientY - r.top;

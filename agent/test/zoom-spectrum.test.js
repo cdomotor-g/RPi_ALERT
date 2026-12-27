@@ -9,6 +9,8 @@ const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { SdrSession } = require('../lib/devices/sdr');
 
+const CloseUp = require('../web/closeup');
+
 const WORKER = path.join(__dirname, '..', 'lib', 'devices', 'sdr-worker.js');
 const RATE = 240000;
 
@@ -85,6 +87,33 @@ test('the status cuts the fine looks to the channels and 30 kHz either side, the
   assert.equal(z.db[1180 - i0], -20);
   assert.equal(z.db[1150 - i0], -60);
   assert.ok(z.db.length < 400, z.db.length + ' bins');
+  assert.deepEqual(z.looks, [], 'no times, no seconds apart');
+  // The two seconds apart, oldest first, for the page's row a second.
+  s.peakTs = [1000, 2000];
+  const l = s.zoomSpectrum({ centerHz: 151.55e6 }).looks;
+  assert.deepEqual(l.map(x => x.t), [1000, 2000]);
+  assert.deepEqual([l[0].db[1100 - i0], l[0].db[1180 - i0], l[1].db[1100 - i0], l[1].db[1180 - i0]], [-10, -60, -60, -20]);
+  assert.equal(l[0].db.length, z.db.length);
   s.peaks = null;
   assert.equal(s.zoomSpectrum({ centerHz: 151.55e6 }), null);
+});
+
+test('the close-up: 5 px a second, and each burst where its middle fell', () => {
+  assert.equal(CloseUp.rows(600, 360), 120);
+  assert.equal(CloseUp.rows(100, 360), 60);
+  assert.equal(CloseUp.rows(2000, 360), 360);
+  assert.deepEqual([200, 180, 64, 45].map(CloseUp.time), ['3 min 20 s', '3 min', '1 min', '50 s']);
+  const T0 = 1e12, ztimes = Array.from({ length: 30 }, (_, i) => T0 - i * 1000);
+  const b = (t, ms) => ({ hz: 151.5e6, b: { t: T0 - t, ms } });
+  const at = (marks, rows) => CloseUp.marks({ ztimes, marks }, rows || 200).map(m => m.row);
+  // Two bursts in one second, and two either side of a row's edge.
+  assert.deepEqual(at([b(400, 200), b(700, 200), b(2900, 0), b(3100, 0)]), [0.5, 0.8, 2.9, 3.1]);
+  // Whatever order they came in, newest first.
+  assert.deepEqual(at([b(5000, 0), b(1500, 0)]), [1.5, 5]);
+  // Just decoded, its row not here yet: at the top. Past the foot, or older than the rows kept: not drawn.
+  assert.deepEqual(at([b(-600, 0)]), [0]);
+  assert.deepEqual(at([b(-5000, 0)]), []);
+  assert.deepEqual(at([b(12500, 0)], 10), []);
+  assert.deepEqual(at([b(60000, 0)]), []);
+  assert.deepEqual(CloseUp.marks({ marks: [b(0, 0)] }, 10), []);
 });

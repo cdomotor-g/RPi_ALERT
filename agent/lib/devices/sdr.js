@@ -779,7 +779,10 @@ class SdrSession extends EventEmitter {
       if (ch === this.spectrumSource()) {
         // The close-up's fine looks (0.32): the last two kept, so the page,
         // which asks every 2 s, misses none of them.
-        if (m.peak) this.peaks = [this.peaks && this.peaks.length ? this.peaks[this.peaks.length - 1] : null, m.peak].filter(Boolean);
+        if (m.peak) {
+          this.peaks = [this.peaks && this.peaks.length ? this.peaks[this.peaks.length - 1] : null, m.peak].filter(Boolean);
+          this.peakTs = [this.peakTs && this.peakTs.length ? this.peakTs[this.peakTs.length - 1] : null, Date.now()].slice(-this.peaks.length);
+        }
         this.spectrum = m; this.holdSpectrum(m);
       }
       return;
@@ -801,7 +804,9 @@ class SdrSession extends EventEmitter {
 
   // The dashboard's close-up (0.32): the fine looks over the stick's in-band
   // channels and ZOOM_PAD_HZ either side, the strongest of the last two, a
-  // bin about 500 Hz. { lo, binHz, db } — lo the first bin's centre.
+  // bin about 500 Hz. { lo, binHz, db, looks } — lo the first bin's centre;
+  // looks, the two apart, oldest first: [{ t, db }], t when the second it
+  // covers ended, so the page can draw a row a second (0.41).
   zoomSpectrum(c) {
     const ps = this.peaks, chs = this.channels.filter(ch => ch.spec.inBand).map(ch => ch.spec.freqHz);
     if (!ps || !ps.length || !chs.length) return null;
@@ -815,7 +820,12 @@ class SdrSession extends EventEmitter {
       for (const p of ps) if (p.length === N && p[i] > mx) mx = p[i];
       db[i - i0] = Math.round(mx * 10) / 10;
     }
-    return { lo: start + i0 * binHz, binHz, db };
+    const looks = [];
+    ps.forEach((p, k) => {
+      const t = (this.peakTs || [])[k];
+      if (t && p.length === N) looks.push({ t, db: Array.from(p.slice(i0, i1 + 1), v => Math.round(Math.max(-200, v) * 2) / 2) });
+    });
+    return { lo: start + i0 * binHz, binHz, db, looks };
   }
 
   // The slice's spectrum, the strongest each bin has been since MegaNet last

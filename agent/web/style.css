@@ -362,11 +362,21 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
   .duo-side .pi-card { flex: 1 1 auto; display: flex; flex-direction: column; }
   .duo-side .pi-card canvas.pi-plot { flex: 1 1 0; height: auto; min-height: 330px; contain: size; }
   .kiosk .duo-side .pi-card canvas.pi-plot { min-height: 380px; }
+  /* The page down to the foot of Heard, by kind made to fit the window (0.41;
+     fitWide in app.js gives the row its height): these take what is left of it. */
+  .duo.fit > .card, .duo.fit > .duo-side { min-height: 0; }
+  .duo.fit .wfz canvas.waterfall.zoom, .duo.fit .duo-side .pi-card canvas.pi-plot { min-height: 200px; }
+  .duo.fit .card { padding-top: 12px; padding-bottom: 12px; }
+  .duo.fit .hrs { margin-top: 8px; padding-top: 8px; }
 }
 .wfz-head { padding: 2px 0 4px; }
 .wfz-main { min-width: 0; }
 .wfz canvas.waterfall.zoom { height: 400px; border-radius: 0 0 0 8px; margin-bottom: 0; }
 .kiosk .wfz canvas.waterfall.zoom { height: 440px; }
+/* Fitted to the window, what stands over the waterfall gives it some of its height. */
+.duo.fit canvas.spectrum.zoom { height: 72px; }
+.duo.fit .blhead { padding: 4px 10px 5px; gap: 3px; }
+.duo.fit .wfkey { line-height: 16px; gap: 2px; }
 .chlab { position: relative; height: 40px; background: var(--panel2); border-radius: 8px 0 0 0; overflow: hidden; }
 .chlab .cl { position: absolute; font-size: .75em; font-weight: 600; color: var(--c, var(--stick1)); white-space: nowrap; text-align: center; overflow: visible; background: var(--panel2); border-radius: 3px; }
 /* Each label's line down to its channel, from under it to the strip's foot (lengths set in app.js). */
@@ -471,10 +481,11 @@ html.kiosk .reload-note { display: none; }
 @media (max-width: 760px) { .wfz-side { padding-left: 0; } }
 
 /* Heard, by kind (0.37): bars of the readings in This Pi's window, by owner, protocol, type, frequency and path. */
-.kinds-card { margin-top: 16px; }
+.kinds-card { margin-top: 12px; }
 .kinds-card .card-head { margin-bottom: 4px; }
-.kinds-plot { position: relative; height: 236px; }
-.kiosk .kinds-plot { height: 250px; }
+.kinds-plot { position: relative; height: 204px; }
+.kiosk .kinds-plot { height: 220px; }
+@media (min-width: 1600px) { html:not(.kiosk) .kinds-card { padding-top: 11px; padding-bottom: 10px; } }
 .kinds-plot svg { display: block; width: 100%; overflow: visible; }
 .kinds-plot .klg { position: absolute; width: 18px; height: 18px; object-fit: contain; border-radius: 3px; background: #fff; pointer-events: none; }
 .kinds-plot .kb { cursor: default; }
@@ -528,7 +539,18 @@ html.kiosk .reload-note { display: none; }
   .stat:nth-child(3) { border-radius: 0; } .stat:nth-child(2) { border-top-right-radius: var(--r); }
   .stat .v small { display: block; white-space: normal; line-height: 1.3; }
 }
-@media (min-width: 1600px) { .strip { margin-left: 16px; margin-right: 16px; } }
+@media (min-width: 1600px) {
+  .strip { margin-left: 16px; margin-right: 16px; }
+  /* A little smaller on a computer's screen, so more of the page below shows (0.41). */
+  html:not(.kiosk) .strip { margin-top: 10px; }
+  html:not(.kiosk) .stat { padding: 6px 12px 5px; }
+  html:not(.kiosk) .stat .k { font-size: .75em; line-height: 1.35; }
+  html:not(.kiosk) .stat .v { font-size: 1.2em; line-height: 1.2; }
+  html:not(.kiosk) .stat.long .v { font-size: 1em; }
+  html:not(.kiosk) .stat .v small { font-size: .61em; line-height: 1.3; }
+  html:not(.kiosk) .stat .sub { font-size: .73em; line-height: 1.3; margin-top: 0; }
+  html:not(.kiosk) .stat .si { top: 6px; }
+}
 
 /* Stations, by the hour (0.40), at the foot of This Pi: a row per station, a square per hour. */
 .hrs { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }

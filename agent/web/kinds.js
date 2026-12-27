@@ -136,7 +136,7 @@
       // Over the highest bar only its number, close under the card's heading, so a
       // "+1" on a bar that tall goes beside the number instead of over the heading.
       plot.style.height = '';
-      const Hp = plot.clientHeight || 236;
+      const Hp = plot.clientHeight || 204;
       const top = 16, bot = 64, left = 46, gap = 26;
       const nb = G.reduce((a, g) => a + g.bars.length, 0), bw = (W - left - gap * (G.length - 1) - 8) / nb;
       const Y = (v) => top + (Hp - top - bot) * (1 - v / sc.top);

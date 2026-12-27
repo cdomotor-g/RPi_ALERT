@@ -19,7 +19,8 @@ Six tabs, the first what the Pi's own screen shows:
   receivers, the version (its release date, the newest release and how the last update went), and how
   the Pi is doing. Then the radio picture (spectrum, waterfall and the bursts beside it) and this
   Pi's temperature, load and memory, with a **row per station and a square per hour** over the last
-  day, the regular stations that have gone quiet first; the readings heard, by kind; each receiver's state (for a
+  day, the regular stations that have gone quiet first; the readings heard, by kind. On a wide screen all of that fits the
+  browser's window, whatever its size or zoom. Below: each receiver's state (for a
   stick, each channel's level, bursts and readings, and a *Details* fold with its tuner, window, USB
   port and what its decoders cost) with its charts over 30 minutes, 6 or 24 hours; the **last 10
   bursts**, each with what it came to (its readings, a repeat of one already heard, or nothing);

@@ -109,10 +109,10 @@ document.addEventListener('click', (e) => {
 });
 
 // The stations of the bursts near a point on the waterfall, for its tooltip.
-function wfHoverLines(row, hz) {
+function wfHoverLines(row, hz, marks) {
   const out = [];
-  for (const m of wfMarksInView()) {
-    if (Math.abs(m.row - row) > 3 || Math.abs(m.hz - hz) > 8000) continue;
+  for (const m of marks || wfMarksInView()) {
+    if (Math.abs(m.row - row) > (marks ? 1.6 : 3) || Math.abs(m.hz - hz) > 8000) continue;
     const who = burstWho(m.b);
     out.push('Burst ' + hhmmss(m.b.t) + ': ' + (who.length ? who.map(w => (w.name || 'address') + ' (' + w.aid + ')' + (w.shared > 1 ? ' — or another station with this address' : '')).join(', ')
       : m.b.read && m.b.read.copies ? 'a repeat of a reading already heard' : m.b.read ? 'nothing read' : 'still being decoded')
