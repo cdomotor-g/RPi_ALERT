@@ -3,7 +3,8 @@
 // window (30 min, 6 h, 24 h, or the stretch dragged across its chart), counted
 // by owner, protocol, type, frequency and the way they came, and the bursts
 // that were repeats or decoded nothing. Every reading group adds up to the
-// same total, so one scale compares them all. Counts come from the agent
+// same total, so one scale compares them all. A bar with ALERT2 readings in it
+// has them on top in purple (0.45), the legacy ones under in its own colour. Counts come from the agent
 // (lib/heard.js kinds(), /api/heard/kinds).
 
 (function () {
@@ -32,40 +33,43 @@
   // The bars, in groups, from the agent's counts.
   function groups(d) {
     const tot = d.readings || 0, pct = (n) => (tot ? Math.round(n / tot * 100) + '% of ' + fmt(tot) + ' readings' : '');
+    const sum = (arr, k) => arr.reduce((a, x) => a + (x[k] || 0), 0);
+    // How many of a bar's readings came each way, for its tip.
+    const split = (b) => (!b.n ? '' : !b.n2 ? ' — all legacy ALERT' : b.n2 >= b.n ? ' — all ALERT2' : ' — ' + fmt(b.n - b.n2) + ' legacy ALERT, ' + fmt(b.n2) + ' ALERT2');
     const top = (arr, k, other) => {
       if (arr.length <= k) return arr;
-      const rest = arr.slice(k - 1).reduce((a, x) => a + x.n, 0);
-      return arr.slice(0, k - 1).concat([Object.assign({ n: rest, rest: true }, other)]);
+      const rest = arr.slice(k - 1);
+      return arr.slice(0, k - 1).concat([Object.assign({ n: sum(rest, 'n'), n2: sum(rest, 'n2'), rest: true }, other)]);
     };
     const owners = top(d.owners.filter(o => o.label).sort((a, b) => b.n - a.n), 7, { label: 'others' });
-    const unk = d.owners.filter(o => !o.label).reduce((a, o) => a + o.n, 0);
+    const none = d.owners.filter(o => !o.label), unk = sum(none, 'n'), unk2 = sum(none, 'n2');
     const G = [];
-    G.push({ name: 'Owner', bars: owners.map(o => ({ label: o.rest ? 'others' : shortOwner(o.label), n: o.n, c: '--accent', logo: o.rest ? null : o.logo,
-      tip: (o.rest ? 'Other owners' : o.label) + ': ' + fmt(o.n) + ' readings, ' + pct(o.n) }))
-      .concat(unk ? [{ label: 'unknown', n: unk, c: GREY, tip: 'Not in Flood-Net\'s station list, so no owner known: ' + fmt(unk) + ' readings, ' + pct(unk) }] : []) });
+    G.push({ name: 'Owner', bars: owners.map(o => ({ label: o.rest ? 'others' : shortOwner(o.label), n: o.n, n2: o.n2, c: '--accent', logo: o.rest ? null : o.logo,
+      tip: (o.rest ? 'Other owners' : o.label) + ': ' + fmt(o.n) + ' readings, ' + pct(o.n) + split(o) }))
+      .concat(unk ? [{ label: 'unknown', n: unk, n2: unk2, c: GREY, tip: 'Not in Flood-Net\'s station list, so no owner known: ' + fmt(unk) + ' readings, ' + pct(unk) + split({ n: unk, n2: unk2 }) }] : []) });
     const pr = (k) => (d.protocols.find(p => p.label === k) || { n: 0 }).n;
     G.push({ name: 'Protocol', bars: [
       { label: 'ALERT', n: pr('alert'), c: '--alert', tip: 'Legacy ALERT: ' + fmt(pr('alert')) + ' readings, ' + pct(pr('alert')) },
       { label: 'ALERT2', n: pr('alert2'), c: '--alert2', a2: true, tip: 'ALERT2: ' + fmt(pr('alert2')) + ' readings, ' + pct(pr('alert2')) }] });
-    const ty = (k) => (d.types.find(t => t.label === k) || { n: 0 }).n;
-    G.push({ name: 'Type', bars: ['WL', 'RN', 'BT', '?'].map(k => ({ label: k, sub: TYPES[k], n: ty(k), c: k === '?' ? GREY : TYPE, tip: TYPE_TIP[k] + ': ' + fmt(ty(k)) + ' readings, ' + pct(ty(k)) })) });
-    G.push({ name: 'Frequency (MHz)', bars: d.freqs.filter(f => f.label).map(f => ({ label: f.label.replace(/0+$/, '').replace(/\.$/, '.0').padEnd(7, '0'), n: f.n, c: freqColor(f.label),
-      tip: f.label + ' MHz: ' + fmt(f.n) + ' readings, ' + pct(f.n) })) });
-    const paths = new Map(), addP = (key, label, n, c, tip, a2) => { const p = paths.get(key) || { label, n: 0, c, tip, a2 }; p.n += n; paths.set(key, p); };
+    const ty = (k) => d.types.find(t => t.label === k) || { n: 0 };
+    G.push({ name: 'Type', bars: ['WL', 'RN', 'BT', '?'].map(k => ({ label: k, sub: TYPES[k], n: ty(k).n, n2: ty(k).n2, c: k === '?' ? GREY : TYPE, tip: TYPE_TIP[k] + ': ' + fmt(ty(k).n) + ' readings, ' + pct(ty(k).n) + split(ty(k)) })) });
+    G.push({ name: 'Frequency (MHz)', bars: d.freqs.filter(f => f.label).map(f => ({ label: f.label.replace(/0+$/, '').replace(/\.$/, '.0').padEnd(7, '0'), n: f.n, n2: f.n2, c: freqColor(f.label),
+      tip: f.label + ' MHz: ' + fmt(f.n) + ' readings, ' + pct(f.n) + split(f) })) });
+    const paths = new Map(), addP = (key, label, q, c, tip, a2) => { const p = paths.get(key) || { label, n: 0, n2: 0, c, tip, a2 }; p.n += q.n; p.n2 += a2 ? q.n : q.n2 || 0; paths.set(key, p); };
     for (const p of d.paths) {
-      if (p.how === 'direct') addP('direct', 'straight', p.n, PATH, 'Straight from the station, no repeater');
-      else if (p.how === 'unknown') addP('unknown', 'not known', p.n, GREY, 'The frequency does not say: not a channel in Flood-Net\'s list of repeaters');
-      else if (p.how === 'alert2') addP('a2:' + p.via.join('>'), p.via.join(' › ') + ' (A2)', p.n, '--alert2', 'ALERT2, by the path it carries: ' + p.via.join(' › '), true);
-      else addP('r:' + p.via[0], p.via[0], p.n, PATH, 'Through ' + p.via[0] + (p.how === 'maybe' ? ' or straight (it sends on the frequency it listens on)' : '') + (p.guess ? ' — a guess: two repeaters send on that frequency' : ''));
+      if (p.how === 'direct') addP('direct', 'straight', p, PATH, 'Straight from the station, no repeater');
+      else if (p.how === 'unknown') addP('unknown', 'not known', p, GREY, 'The frequency does not say: not a channel in Flood-Net\'s list of repeaters');
+      else if (p.how === 'alert2') addP('a2:' + p.via.join('>'), p.via.join(' › ') + ' (A2)', p, '--alert2', 'ALERT2, by the path it carries: ' + p.via.join(' › '), true);
+      else addP('r:' + p.via[0], p.via[0], p, PATH, 'Through ' + p.via[0] + (p.how === 'maybe' ? ' or straight (it sends on the frequency it listens on)' : '') + (p.guess ? ' — a guess: two repeaters send on that frequency' : ''));
     }
     let came = [...paths.values()].sort((a, b) => b.n - a.n);
     if (came.length > 6) {
-      const rest = came.slice(5).reduce((a, x) => a + x.n, 0);
-      came = came.slice(0, 5).concat([{ label: 'others', n: rest, c: PATH, tip: 'Other repeaters and paths' }]);
+      const rest = came.slice(5);
+      came = came.slice(0, 5).concat([{ label: 'others', n: sum(rest, 'n'), n2: sum(rest, 'n2'), c: PATH, tip: 'Other repeaters and paths' }]);
     }
-    G.push({ name: 'Came through', bars: came.map(p => Object.assign({}, p, { tip: p.tip + ': ' + fmt(p.n) + ' readings, ' + pct(p.n) })) });
+    G.push({ name: 'Came through', bars: came.map(p => Object.assign({}, p, { tip: p.tip + ': ' + fmt(p.n) + ' readings, ' + pct(p.n) + (p.a2 ? '' : split(p)) })) });
     G.push({ name: 'Not new', bursts: true, bars: [
-      { label: 'repeats', n: d.copies || 0, c: 'rgba(255,255,255,0.6)', tip: 'Bursts that repeated a reading already heard (a station\'s repeat or a repeater\'s copy): ' + fmt(d.copies || 0) },
+      { label: 'repeats', n: d.copies || 0, c: 'color-mix(in srgb, var(--text) 55%, var(--panel))', tip: 'Bursts that repeated a reading already heard (a station\'s repeat or a repeater\'s copy), all legacy ALERT: ' + fmt(d.copies || 0) },
       { label: 'did not decode', n: d.failed || 0, c: '--bad', tip: 'Bursts heard that nothing came out of: ' + fmt(d.failed || 0) + (d.bursts ? ' of ' + fmt(d.bursts) + ' bursts' : '') }] });
     for (const g of G) g.bars = g.bars.filter(b => b.n > 0 || g.name === 'Protocol' || g.name === 'Type' || g.name === 'Not new');
     return G.filter(g => g.bars.length);
@@ -77,6 +81,14 @@
     if (max <= 0) return { top: 4, step: 1 };
     const raw = max / 3, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
     return { top: max, step: Math.max(1, step) };
+  }
+  // The ALERT2 share of a bar len pixels long: what is there at all shows, and
+  // so does the rest of it.
+  function part2(b, len) {
+    if (!b.n2 || !b.n) return 0;
+    if (b.n2 >= b.n) return len;
+    const least = Math.min(2, len / 2);
+    return Math.max(least, Math.min(len - least, len * b.n2 / b.n));
   }
   const tick = (v) => (v >= 1000 ? (v / 1000).toLocaleString('en-AU', { maximumFractionDigits: 1 }) + 'k' : String(v));
 
@@ -109,6 +121,9 @@
     const rise = (g, b) => (up ? up.by.get(g.name + '|' + b.label) || 0 : 0);
     const glow = (x, y, w, h) => '<rect class="kglow" x="' + (x - 3).toFixed(1) + '" y="' + (y - 3).toFixed(1) + '" width="' + (w + 6).toFixed(1) + '" height="' + (h + 6).toFixed(1)
       + '" rx="4" fill="' + upCol + '" fill-opacity="0.28" stroke="' + upCol + '" stroke-width="2"/>';
+    const box = (x, y, w, h, c) => '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + c + '" fill-opacity="0.85"/>';
+    // A count inside its purple part, where the part has room for it.
+    const inside = (x, y, n) => '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" fill="' + css('--panel') + '">' + fmt(n) + '</text>';
     const plus = (x, y, n, anchor) => '<text class="kplus" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : '')
       + ' font-size="12" font-weight="700" fill="' + upCol + '">+' + fmt(n) + '</text>';
     if (phone) {
@@ -118,12 +133,13 @@
       for (const g of G) {
         s += '<text x="0" y="' + (y + 14) + '" font-size="12.5" font-weight="700" fill="' + css('--dim') + '">' + escX(g.name) + (g.bursts ? ' (bursts)' : '') + '</text>'; y += gh;
         for (const b of g.bars) {
-          const bw = Math.max(b.n ? 1.5 : 0, (W - lw - 56) * b.n / sc.top);
+          const bw = Math.max(b.n ? 1.5 : 0, (W - lw - 56) * b.n / sc.top), p2 = part2(b, bw);
           if (b.logo) imgs += '<img class="klg" src="/owners/' + encodeURIComponent(b.logo) + '.webp" alt="" style="left:0;top:' + (y + 1) + 'px;width:16px;height:16px">';
           const lab = b.label + (b.sub ? ' ' + b.sub : '');
           s += bar(b, '<rect x="0" y="' + y + '" width="' + W + '" height="' + rh + '" fill="transparent"/>'
             + '<text x="' + (b.logo ? 22 : 0) + '" y="' + (y + 13) + '" font-size="12" fill="' + (b.a2 ? css('--alert2') : css('--text')) + '">' + escX(lab.length > 17 ? lab.slice(0, 16) + '…' : lab) + '</text>'
-            + '<rect x="' + lw + '" y="' + (y + 3) + '" width="' + bw.toFixed(1) + '" height="' + (rh - 6) + '" rx="2" fill="' + col(b.c) + '" fill-opacity="0.85"/>'
+            + (bw - p2 > 0 ? box(lw, y + 3, bw - p2, rh - 6, col(b.c)) : '') + (p2 > 0 ? box(lw + bw - p2, y + 3, p2, rh - 6, css('--alert2')) : '')
+            + (p2 < bw && p2 > 7 * String(fmt(b.n2)).length + 6 ? inside(lw + bw - p2 / 2, y + 13, b.n2) : '')
             + '<text x="' + (lw + bw + 5).toFixed(1) + '" y="' + (y + 13) + '" font-size="11.5" font-weight="600" fill="' + css('--text') + '">' + fmt(b.n) + '</text>'
             + (rise(g, b) ? glow(lw, y + 3, bw, rh - 6) + plus(lw + bw + 12 + 7 * String(fmt(b.n)).length, y + 13, rise(g, b)) : ''));
           y += rh;
@@ -145,12 +161,13 @@
       G.forEach((g, gi) => {
         const gx = x;
         for (const b of g.bars) {
-          const y = Y(b.n), w = Math.min(bw * 0.72, 60), bx = x + (bw - w) / 2, cx = x + bw / 2;
+          const y = Y(b.n), w = Math.min(bw * 0.72, 60), bx = x + (bw - w) / 2, cx = x + bw / 2, h = Math.max(b.n ? 1 : 0, Y(0) - y), p2 = part2(b, h);
           const words = b.sub ? [b.label, b.sub] : String(b.label).split(' ');
           const l1 = words[0], l2 = words.slice(1).join(' '), maxCh = Math.max(4, Math.floor(bw / 6.2));
           const cut = (t) => (t.length > maxCh ? t.slice(0, maxCh - 1) + '…' : t);
           let inner = '<rect x="' + x.toFixed(1) + '" y="' + top + '" width="' + bw.toFixed(1) + '" height="' + (Hp - top).toFixed(1) + '" fill="transparent"/>'
-            + '<rect x="' + bx.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + Math.max(b.n ? 1 : 0, Y(0) - y).toFixed(1) + '" rx="2" fill="' + col(b.c) + '" fill-opacity="0.85"/>'
+            + (h - p2 > 0 ? box(bx, y + p2, w, h - p2, col(b.c)) : '') + (p2 > 0 ? box(bx, y, w, p2, css('--alert2')) : '')
+            + (p2 < h && p2 >= 15 && w > 6.6 * String(fmt(b.n2)).length + 4 ? inside(cx, y + p2 / 2 + 4, b.n2) : '')
             + '<text x="' + cx.toFixed(1) + '" y="' + (y - 5).toFixed(1) + '" text-anchor="middle" font-size="11.5" font-weight="600" fill="' + css('--text') + '">' + fmt(b.n) + '</text>'
             + '<text x="' + cx.toFixed(1) + '" y="' + (Y(0) + (b.logo ? 30 : 15)).toFixed(1) + '" text-anchor="middle" font-size="11" fill="' + (b.a2 ? css('--alert2') : css('--text')) + '">' + escX(cut(l1)) + '</text>';
           if (l2) inner += '<text x="' + cx.toFixed(1) + '" y="' + (Y(0) + (b.logo ? 42 : 27)).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + css('--dim') + '">' + escX(cut(l2)) + '</text>';
@@ -169,6 +186,7 @@
     if (note) {
       note.textContent = 'Each reading group adds up to the same ' + fmt(d.readings) + ' readings, so one scale compares them all. Repeats and did not decode count bursts'
         + (d.bursts ? ', out of ' + fmt(d.bursts) + ' bursts heard' : '') + '. Point at a bar for its count and share.'
+        + (d.guessed > 0 ? ' For ' + fmt(d.guessed) + ' of them, from before the base station kept the two apart by the hour, the purple share is an estimate.' : '')
         + (d.from === 'hours' ? ' Counted by the hour, so the first hour may reach a little further back.' : '')
         + (d.from === 'minutes' && d.since && d.since > d.t0 + 60000 ? ' Counting since ' + Charts.hhmm(d.since) + ', when the agent started.' : '');
     }

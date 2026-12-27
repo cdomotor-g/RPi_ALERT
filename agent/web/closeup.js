@@ -1,7 +1,8 @@
 'use strict';
 // The close-up waterfall's rows and its time scale: 5 px to a second (0.41), so
-// two bursts on one channel a few seconds apart stand clear of each other, and
-// the list beside it reaches about as far back as the waterfall.
+// two bursts on one channel a few seconds apart stand clear of each other. The
+// list beside it is one row under another (0.45), so it reaches further back
+// than the waterfall when the radio is quiet.
 //
 // Its rows (0.44) are { t, s, db }, newest first: when each ended by the Pi's
 // clock, how many seconds it covers, and dB over the floor, a column a bin.
@@ -26,6 +27,9 @@
 //   CloseUp.marks(R, seconds) → [{ row, hz, b }], newest first: the bursts on
 //     it. R.zrows; R.marks: [{ hz, b }]. row: seconds down from the top, the
 //     middle of the burst, so two bursts in one second are two dots.
+//   CloseUp.list(bursts, hzOf, n) → [{ hz, b }]: the newest n of the page's
+//     bursts by when they ended, those hzOf(b) gives a frequency for
+//   CloseUp.key(b) → one burst's own name, the same from the Pi's list and live
 //   CloseUp.time(seconds) → "3 min 20 s", to the nearest ten
 
 (function (root, make) {
@@ -104,10 +108,24 @@
     return out;
   }
 
+  const key = (b) => b.t + '|' + (b.receiver || '');
+
+  // bursts come newest first by when each was read, which can swap two that
+  // ended within a second or so: a few past n are looked at before the cut.
+  function list(bursts, hzOf, n) {
+    const out = [];
+    for (const b of bursts || []) {
+      if (out.length >= n + 8) break;
+      const hz = hzOf(b);
+      if (hz != null) out.push({ hz, b });
+    }
+    return out.sort((p, q) => end(q.b) - end(p.b)).slice(0, n);
+  }
+
   function time(sec) {
     const s = Math.round(sec / 10) * 10, m = Math.floor(s / 60);
     return m ? m + ' min' + (s % 60 ? ' ' + s % 60 + ' s' : '') : s + ' s';
   }
 
-  return { rows, cols, cut, live, second, trim, at, marks, time };
+  return { rows, cols, cut, live, second, trim, at, marks, list, key, time };
 }));

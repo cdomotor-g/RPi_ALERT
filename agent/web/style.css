@@ -483,6 +483,8 @@ html.kiosk .reload-note { display: none; }
 /* Heard, by kind (0.37): bars of the readings in This Pi's window, by owner, protocol, type, frequency and path. */
 .kinds-card { margin-top: 12px; }
 .kinds-card .card-head { margin-bottom: 4px; }
+.kinds-key { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.kinds-key i { width: 11px; height: 11px; border-radius: 2px; background: var(--alert2); opacity: 0.85; }
 .kinds-plot { position: relative; height: 204px; }
 .kiosk .kinds-plot { height: 220px; }
 @media (min-width: 1600px) { html:not(.kiosk) .kinds-card { padding-top: 11px; padding-bottom: 10px; } }

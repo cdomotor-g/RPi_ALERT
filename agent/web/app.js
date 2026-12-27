@@ -1561,26 +1561,25 @@ function drawZoom(sticks, R, z) {
       + o.lines.map(t => '<i class="rp' + (r ? '' : ' none') + '">' + esc(t) + '</i>').join('') + esc(o.text) + (o.a2 ? ' <b>A2</b>' : '') + '</span>';
   });
   setHtml(lab, labs.join(''));
-  // The bursts beside it, each at the height it came in, pushed down where two would touch.
-  // On a narrow screen the list sits under the close-up, not beside it: then
-  // it is a plain list of the newest eight, as tall as they are.
+  // The bursts beside it, newest first, one row under another with no gap for
+  // a quiet spell (0.45): as many as fit, so the oldest may have left the
+  // waterfall, or have come before the page was opened; those have no dot and
+  // so no line. On a narrow screen the list sits under the close-up, not
+  // beside it: the newest eight, as tall as they are.
   const list = $('#wfz-list'), under = window.matchMedia('(max-width: 760px)').matches;
   // Beside it, the list fills its column (style.css), as tall as the waterfall.
-  const lh = zc.clientHeight || 300, rh = lh / ZR, out = [];
+  const ROW = 17, lh = zc.clientHeight || 300, out = [];
   list.style.height = '';
   list.classList.toggle('flow', under);
   // Its head (the key, then the list's own head) reaching down to the waterfall's
-  // top, so each burst sits level with its row.
+  // top, so the two start level.
   const bh = document.querySelector('.wfz-side .blhead');
   if (bh) { bh.style.height = ''; if (!under) bh.style.height = Math.max(0, Math.round(zc.getBoundingClientRect().top - bh.getBoundingClientRect().top)) + 'px'; }
-  let lastY = -99; const leadMarks = [];
-  for (const m of marks) {
-    if (m.hz < zlo || m.hz > zhi) continue;
-    let y = under ? lastY + 17 : Math.max(0, m.row * rh - 8);
-    if (under && lastY < 0) y = 6;
-    if (y < lastY + 17) y = lastY + 17;
-    if (under ? out.length >= 8 : y > lh - 16) break;
-    lastY = y;
+  const leadMarks = [], dotOf = new Map(marks.map(m => [CloseUp.key(m.b), m])), hzOf = new Map(chans.map(c => [c.ch.key, c.hz]));
+  const top = under ? 6 : 2, fits = under ? 8 : Math.max(1, Math.floor((lh - top) / ROW));
+  const inView = (b) => { const hz = hzOf.get(b.key); return hz >= zlo && hz <= zhi ? hz : null; };
+  for (const m of CloseUp.list(S.bursts, inView, fits)) {
+    const y = top + out.length * ROW, dot = dotOf.get(CloseUp.key(m.b));
     const f = fateOf(m.b), b = m.b, sv = b.peakDb != null && b.nfDb != null ? Math.round(b.peakDb - b.nfDb) : null, snr = sv == null ? '' : String(sv);
     // Flood-Net's fade-margin bands: Good 15 dB or more, Ok 6 to 15, Poor under 6.
     const band = sv == null ? '' : sv >= 15 ? ' good' : sv >= 6 ? ' ok' : ' poor';
@@ -1598,14 +1597,14 @@ function drawZoom(sticks, R, z) {
     const ty = shown ? kindShort(lead && lead.kind) : null;
     const tip = hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz' + (off != null ? ' · carrier ' + offText(off) + ' off the channel' : b.read && b.read.cfoSplit ? ' · two carriers in one burst' : '')
       + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '');
-    m._li = String(out.length); leadMarks.push(m);
+    if (dot) { dot._li = String(out.length); leadMarks.push(dot); }
     out.push('<div class="bl' + (isA2 ? ' a2' : '') + '" data-li="' + out.length + '" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
       + '<span class="bl-t' + (ty ? ' ' + ty.c : ' none') + '"' + (ty ? ' title="' + esc(ty.t) + '"' : '') + '>' + esc(ty ? ty.s : '') + '</span>'
       + '<span class="bl-v' + (shown ? '' : ' none') + '">' + esc(shown ? listValue(shown.value) : '—') + '</span>'
       + '<span class="bl-c">' + chanShort(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span></div>');
   }
-  if (under && out.length) list.style.height = (lastY + 24) + 'px';
-  setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet while this page has been open.</div>');
+  if (under && out.length) list.style.height = (top + out.length * ROW + 7) + 'px';
+  setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet.</div>');
   wireZoomHover();
   drawLeaders(zc, list, leadMarks, under);
 }
@@ -1621,7 +1620,7 @@ const LEAD_N = 10;
 // ones side by side; no purple, which is ALERT2's. A burst takes the next one
 // not in use and keeps it as it ages.
 function leadColours(bursts) {
-  const had = S.leadCols || new Map(), now = new Map(), keyOf = (b) => b.t + '|' + (b.receiver || '');
+  const had = S.leadCols || new Map(), now = new Map(), keyOf = CloseUp.key;
   const keys = bursts.map(keyOf), used = new Set();
   for (const k of keys) if (had.has(k) && !used.has(had.get(k))) { now.set(k, had.get(k)); used.add(had.get(k)); }
   let next = S.leadNext || 0;

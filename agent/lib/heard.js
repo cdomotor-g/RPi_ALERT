@@ -74,7 +74,8 @@ class Heard {
     this.now = opts.now || (() => Date.now());
     this.map = new Map();     // key → station record (below)
     // For the kinds card: the last half hour a minute at a time, each minute's
-    // readings counted by what they were ([t, Map(group|label → n)]), and the
+    // readings counted by what they were ([t, Map(group|label → n)], and the
+    // ALERT2 ones of each again under '2' + the same key), and the
     // repeats (copies) of the last day a minute at a time ([t, n]).
     this.recent = [];
     this.copyMins = [];
@@ -188,12 +189,21 @@ class Heard {
     const p = this.pathFor(r);
     const label = pathLabel(p);
     rec.paths[label] = (rec.paths[label] || 0) + 1;
+    // The ALERT2 ones of each of those (0.45), so a bar of the kinds card can be split by protocol.
+    if (pr === 'alert2') {
+      const a2 = rec.a2N || (rec.a2N = { kinds: {}, freqs: {}, paths: {} });
+      a2.kinds[ty] = (a2.kinds[ty] || 0) + 1;
+      if (Number.isFinite(f)) a2.freqs[f.toFixed(4)] = (a2.freqs[f.toFixed(4)] || 0) + 1;
+      a2.paths[label] = (a2.paths[label] || 0) + 1;
+    }
     this.tally(t, rec, r.protocol, Number.isFinite(f) ? f : null, label, r.kind);
-    // This hour's count and signal.
+    // This hour's count and signal, and how many of them were ALERT2 (0.45; an
+    // hour begun by an older release has no such count, and is shared out).
     const h0 = hourOf(t);
     let h = rec.hours[rec.hours.length - 1];
-    if (!h || h[0] !== h0) { h = [h0, 0, 0, 0, null, null]; rec.hours.push(h); }
+    if (!h || h[0] !== h0) { h = [h0, 0, 0, 0, null, null, 0]; rec.hours.push(h); }
     h[1]++;
+    if (h.length > 6 && pr === 'alert2') h[6]++;
     const snr = Number(r.snr_db);
     if (r.snr_db != null && Number.isFinite(snr)) {
       h[2] = r1(h[2] + snr); h[3]++;
@@ -229,8 +239,9 @@ class Heard {
     if (!last || last[0] !== m0) { last = [m0, new Map()]; this.recent.push(last); }
     while (this.recent.length && this.recent[0][0] < m0 - RECENT_MS) this.recent.shift();
     const o = this.ownerOf(rec.id);
-    for (const k of ['o|' + (o.owner || '') + '|' + (o.logo || ''), 'p|' + (protocol === 'alert2' ? 'alert2' : 'alert'),
-      't|' + typeOf(kind), 'f|' + this.channelOf(mhz), 'w|' + pathLbl]) last[1].set(k, (last[1].get(k) || 0) + 1);
+    const a2 = protocol === 'alert2', count = (k) => last[1].set(k, (last[1].get(k) || 0) + 1);
+    for (const k of ['o|' + (o.owner || '') + '|' + (o.logo || ''), 'p|' + (a2 ? 'alert2' : 'alert'),
+      't|' + typeOf(kind), 'f|' + this.channelOf(mhz), 'w|' + pathLbl]) { count(k); if (a2) count('2' + k); }
   }
 
   // A frequency as the channel this Pi listens on that it falls on, in MHz to four places.
@@ -252,7 +263,8 @@ class Heard {
   // were repeats or decoded nothing. From the minute counts when the stretch is
   // within the last half hour, otherwise from each station's hours (a whole
   // hour at a time, and its frequencies and paths shared out as its week's
-  // were). Every group adds up to the same number of readings.
+  // were). Every group adds up to the same number of readings, and each count
+  // carries how many of them were ALERT2 (n2), which add up the same way.
   kinds(t0, t1) {
     const now = this.now();
     t1 = Number.isFinite(Number(t1)) && Number(t1) > 0 ? Math.min(Number(t1), now) : now;
@@ -263,7 +275,7 @@ class Heard {
     if (this.kindsCache && this.kindsCache.key === cacheKey && now - this.kindsCache.at < 15000) return this.kindsCache.out;
     const by = new Map(), add = (k, n) => { if (n > 0) by.set(k, (by.get(k) || 0) + n); };
     const minutes = t0 >= now - RECENT_MS;
-    let readings = 0;
+    let readings = 0, guessed = 0;
     if (minutes) {
       for (const [m0, mp] of this.recent) {
         if (m0 + MINUTE <= t0 || m0 > t1) continue;
@@ -272,33 +284,44 @@ class Heard {
       for (const [k, n] of by) if (k.startsWith('p|')) readings += n;
     } else {
       for (const rec of this.map.values()) {
-        let n = 0;
-        for (const h of rec.hours) if (h[0] + HOUR > t0 && h[0] <= t1) n += h[1];
+        // n1 legacy and n2 ALERT2: as each hour counted them, and for an hour
+        // from before they were, shared out as the station's week's were.
+        let n = 0, n2 = 0, old = 0;
+        for (const h of rec.hours) if (h[0] + HOUR > t0 && h[0] <= t1) { n += h[1]; if (h.length > 6) n2 += h[6]; else old += h[1]; }
         if (!n) continue;
         readings += n;
-        const o = this.ownerOf(rec.id);
-        add('o|' + (o.owner || '') + '|' + (o.logo || ''), n);
         const pw = rec.protoN ? Object.entries(rec.protoN) : [[rec.protocol === 'alert2' ? 'alert2' : 'alert', 1]];
-        share(n, pw.map(([k, c]) => ['p|' + k, c])).forEach(([k, v]) => add(k, v));
-        const kw = rec.kindN ? Object.entries(rec.kindN) : [[typeOf(rec.lastKind), 1]];
-        share(n, kw.map(([k, c]) => ['t|' + k, c])).forEach(([k, v]) => add(k, v));
-        share(n, Object.entries(rec.freqs || {}).map(([f, c]) => ['f|' + this.channelOf(Number(f)), c])).forEach(([k, v]) => add(k, v));
-        share(n, Object.entries(rec.paths || {}).map(([l, c]) => ['w|' + l, c])).forEach(([k, v]) => add(k, v));
+        if (old) {
+          for (const [k, v] of share(old, pw)) if (k === 'alert2') n2 += v;
+          if (pw.length > 1) guessed += old;
+        }
+        const o = this.ownerOf(rec.id), n1 = n - n2;
+        const put = (k, v, a2) => { add(k, v); if (a2) add('2' + k, v); };
+        put('o|' + (o.owner || '') + '|' + (o.logo || ''), n1); put('o|' + (o.owner || '') + '|' + (o.logo || ''), n2, true);
+        add('p|alert', n1); add('p|alert2', n2);
+        const a2N = rec.a2N || {};
+        const parts = (g, all, a2, name) => {
+          for (const [k, v] of share(n1, weights(all, a2, false))) put(g + '|' + name(k), v);
+          for (const [k, v] of share(n2, weights(all, a2, true))) put(g + '|' + name(k), v, true);
+        };
+        parts('t', rec.kindN || { [typeOf(rec.lastKind)]: 1 }, a2N.kinds, k => k);
+        parts('f', rec.freqs, a2N.freqs, k => this.channelOf(Number(k)));
+        parts('w', rec.paths, a2N.paths, k => k);
       }
     }
-    const group = (g) => [...by].filter(([k]) => k.startsWith(g + '|')).map(([k, n]) => [k.slice(2), n]).sort((a, b) => b[1] - a[1]);
+    const group = (g) => [...by].filter(([k]) => k.startsWith(g + '|')).map(([k, n]) => [k.slice(2), n, by.get('2' + k) || 0]).sort((a, b) => b[1] - a[1]);
     // Repeats from the copies counted a minute at a time; bursts that decoded
     // nothing, and every burst, from the receivers' history (lib/history.js).
     let copies = 0, failed = 0, bursts = 0;
     for (const [m0, n] of this.copyMins) if (m0 + MINUTE > t0 && m0 <= t1) copies += n;
     const hist = this.agent.history && this.agent.history.rx;
     if (hist) for (const r of hist.values()) for (const row of r.rows) if (row[0] + MINUTE > t0 && row[0] <= t1) { bursts += row[1] || 0; failed += row[6] || 0; }
-    const owners = group('o').map(([k, n]) => { const [owner, logo] = k.split('|'); return { label: owner || null, logo: logo || null, n }; });
-    const paths = group('w').map(([k, n]) => Object.assign(parseLabel(k), { n }));
+    const owners = group('o').map(([k, n, n2]) => { const [owner, logo] = k.split('|'); return { label: owner || null, logo: logo || null, n, n2 }; });
+    const paths = group('w').map(([k, n, n2]) => Object.assign(parseLabel(k), { n, n2 }));
     const out = { now, t0, t1, from: minutes ? 'minutes' : 'hours', since: minutes && this.recent.length ? this.recent[0][0] : null,
-      readings, bursts, owners, protocols: group('p').map(([k, n]) => ({ label: k, n })), types: group('t').map(([k, n]) => ({ label: k, n })),
-      freqs: group('f').map(([k, n]) => ({ label: k || null, n })).sort((a, b) => String(a.label).localeCompare(String(b.label))), paths,
-      copies, failed };
+      readings, bursts, owners, protocols: group('p').map(([k, n]) => ({ label: k, n })), types: group('t').map(([k, n, n2]) => ({ label: k, n, n2 })),
+      freqs: group('f').map(([k, n, n2]) => ({ label: k || null, n, n2 })).sort((a, b) => String(a.label).localeCompare(String(b.label))), paths,
+      copies, failed, guessed };   // guessed: readings whose split by protocol is from hours that did not count it
     this.kindsCache = { key: cacheKey, at: now, out };
     return out;
   }
@@ -401,6 +424,18 @@ function typeOf(kind) {
   if (/rain/.test(k)) return 'RN';
   if (/lvl|level|stage|height|river/.test(k)) return 'WL';
   return '?';
+}
+
+// What one protocol's readings of a station are shared out by: its own counts
+// since they were kept (a2, for ALERT2; the rest of all, for legacy). A path
+// that names itself ALERT2 is only ever ALERT2's. With nothing of its own, all.
+function weights(all, a2, wantA2) {
+  const es = Object.entries(all || {}), own = a2 && Object.keys(a2).length > 0;
+  const named = (k) => k.startsWith('alert2:');
+  let w = wantA2 ? (own ? Object.entries(a2) : es.filter(([k]) => named(k)))
+    : es.filter(([k]) => !named(k)).map(([k, c]) => [k, c - ((own && a2[k]) || 0)]);
+  w = w.filter(([, c]) => c > 0);
+  return w.length ? w : es;
 }
 
 // n shared out across [key, weight] in proportion, in whole numbers that add up to n.

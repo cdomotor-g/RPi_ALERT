@@ -172,3 +172,16 @@ test('the stick: what a decoder says late is timed when it was on the air', () =
   assert.ok(Math.abs(now - 1000 - s.peakTs[0]) < 200);
   assert.ok(Math.abs(now - 1100 - got[0].endT) < 200);
 });
+
+test('the burst list: the newest by when they ended, back past the waterfall, on the channels in view', () => {
+  const T = 1e12, b = (ago, key, late = 200) => ({ t: T - ago * 1000 + late, endT: T - ago * 1000, receiver: key, key });
+  const hzOf = (x) => ({ a: 151.5e6, b: 151.525e6 }[x.key] || null);
+  // As the page keeps them, newest read first: the 3 s one was read later than the 2 s one.
+  const bursts = [b(1, 'a'), b(3, 'b', 1900), b(2, 'a'), b(5, 'other'), b(400, 'b'), b(9000, 'a')];
+  assert.deepEqual(CloseUp.list(bursts, hzOf, 10).map(m => (T - m.b.endT) / 1000), [1, 2, 3, 400, 9000]);
+  assert.deepEqual(CloseUp.list(bursts, hzOf, 2).map(m => (T - m.b.endT) / 1000), [1, 2]);
+  assert.equal(CloseUp.list(bursts, hzOf, 1)[0].hz, 151.5e6);
+  assert.deepEqual(CloseUp.list(undefined, hzOf, 5), []);
+  assert.equal(CloseUp.key(JSON.parse(JSON.stringify(bursts[1]))), CloseUp.key(bursts[1]), 'the Pi\'s copy and the live one are one burst');
+  assert.notEqual(CloseUp.key(bursts[0]), CloseUp.key({ ...bursts[0], receiver: 'b' }));
+});

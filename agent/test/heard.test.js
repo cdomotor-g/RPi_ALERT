@@ -181,6 +181,63 @@ test('the readings in a stretch, counted by kind: the minute counts for the last
   h.stop();
 });
 
+test('each count says how many of its readings were ALERT2, and they add up in every group', () => {
+  const now = { t: Date.UTC(2026, 11, 26, 4, 0, 0) }, HR = 3600e3;
+  const { a, h } = agentWith(now);
+  h.start();
+  // One station heard both ways: rain on legacy, its level on ALERT2; and one unknown address on legacy.
+  for (let i = 0; i < 6; i++) a.emit('reading', reading(101, 151.95));
+  for (let i = 0; i < 3; i++) a.emit('reading', reading(101, 151.5, { kind: 'LEVEL', protocol: 'alert2', path: [10019] }));
+  a.emit('reading', reading(555, 151.5, { station: null, kind: null }));
+  const GROUPS = ['owners', 'types', 'freqs', 'paths'];
+  const check = (k, n, n2) => {
+    assert.equal(k.readings, n);
+    assert.equal((k.protocols.find(p => p.label === 'alert2') || { n: 0 }).n, n2);
+    for (const g of GROUPS) {
+      assert.equal(k[g].reduce((s, x) => s + x.n, 0), n, g);
+      assert.equal(k[g].reduce((s, x) => s + x.n2, 0), n2, 'the ALERT2 ones of ' + g);
+      assert.ok(k[g].every(x => x.n2 >= 0 && x.n2 <= x.n), 'never more than the bar: ' + g);
+    }
+    const at = (g, l) => k[g].find(x => x.label === l);
+    assert.deepEqual([at('types', 'RN').n2, at('types', 'WL').n2, at('types', '?').n2], [0, 3, 0], 'the level is the ALERT2 one');
+    assert.equal(at('freqs', '151.9500').n2, 0);
+    assert.equal(k.paths.find(p => p.how === 'alert2').n2, 3);
+  };
+  now.t += 60e3;
+  const half = h.kinds(now.t - 30 * 60e3), day = h.kinds(now.t - 24 * HR);
+  assert.deepEqual([half.from, day.from, day.guessed], ['minutes', 'hours', 0]);
+  check(half, 10, 3);
+  check(day, 10, 3);
+  h.stop();
+});
+
+test('a record from before ALERT2 was counted apart: read as it is, its hours shared out, and said so', () => {
+  const now = { t: Date.UTC(2026, 11, 26, 4, 30, 0) }, HR = 3600e3, h0 = now.t - 30 * 60e3;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heard-'));
+  const st = (key, extra) => Object.assign({ key, id: null, name: null, aids: ['1'], kinds: [], first: h0 - 5 * HR, last: now.t - 60e3, copies: 0, receivers: {} }, extra);
+  fs.writeFileSync(path.join(dir, 'heard.json'), JSON.stringify({ v: 1, stations: [
+    st('aid:1', { count: 8, kindN: { RN: 5, WL: 3 }, protoN: { alert: 6, alert2: 2 }, freqs: { '151.5000': 8 }, paths: { unknown: 6, 'alert2:10019': 2 }, hours: [[h0 - 2 * HR, 4, 0, 0, null, null], [h0, 4, 0, 0, null, null]] }),
+    st('aid:2', { count: 5, kindN: { RN: 5 }, protoN: { alert2: 5 }, freqs: { '151.5000': 5 }, paths: { 'alert2:7': 5 }, hours: [[h0 - 2 * HR, 5, 0, 0, null, null]] }),
+    st('aid:3', { count: 2, protocol: 'alert', lastKind: 'RAIN', freqs: { '151.9500': 2 }, paths: { direct: 2 }, hours: [[h0 - 2 * HR, 2, 0, 0, null, null]] }),
+  ] }));
+  const { a, h } = agentWith(now, dir);
+  h.load(); h.start();
+  let k = h.kinds(now.t - 24 * HR);
+  assert.equal(k.readings, 15);
+  assert.equal(k.protocols.find(p => p.label === 'alert2').n, 7, 'two of the mixed eight, and all five of the ALERT2 one');
+  assert.equal(k.guessed, 8, 'only the station heard both ways is an estimate');
+  for (const g of ['owners', 'types', 'freqs', 'paths']) assert.deepEqual([k[g].reduce((s, x) => s + x.n, 0), k[g].reduce((s, x) => s + x.n2, 0)], [15, 7], g);
+  assert.equal(k.paths.filter(p => p.how !== 'alert2').reduce((s, p) => s + p.n2, 0), 0, 'an ALERT2 path holds the ALERT2 ones');
+  // A new hour counts them apart; the hour the update fell in stays shared out.
+  now.t += HR;
+  a.emit('reading', reading(1, 151.5, { station: null, protocol: 'alert2', path: [10019] }));
+  a.emit('reading', reading(1, 151.5, { station: null }));
+  now.t += 40 * 60e3;
+  k = h.kinds(now.t - 41 * 60e3);
+  assert.deepEqual([k.from, k.readings, k.protocols.find(p => p.label === 'alert2').n, k.guessed], ['hours', 2, 1, 0]);
+  h.stop();
+});
+
 test('a type from the register\'s kind, and a count shared out without losing any', () => {
   assert.equal(typeOf('RAIN'), 'RN');
   assert.equal(typeOf('BATTERY'), 'BT');
