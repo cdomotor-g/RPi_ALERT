@@ -386,12 +386,46 @@ function renderGrid() {
 // Every station has a row; the canvas is only as big as the box, and draws the
 // rows scrolled to. Drawn again when the list is fetched (every 20 s), when
 // the box changes size and when it is scrolled, not every refresh.
-const HRS = { rowH: KIOSK ? 18 : 16, head: 18, order: null, from: null, at: null };
+const HRS = { rowH: KIOSK ? 18 : 16, head: 18, order: null, from: null, at: null, logos: false, raf: 0 };
+const LOGO_TILE = '#f4f6f8';
 const HRS_ALPHA = [0, 0.22, 0.4, 0.6, 0.8, 1];
 
+// The owner's logo stands before the name, in a slot every row keeps so that
+// the names line up; no slot when no station here has one. The names keep the
+// room they had: the slot comes out of the squares, about a pixel each.
 function hoursLayout(box) {
-  const W = box.clientWidth, name = Math.min(210, Math.max(104, W * 0.27)), side = W < 420 ? 40 : 74;
-  return { W, H: box.clientHeight, name, side, cw: (W - name - side) / 24 };
+  const W = box.clientWidth, side = W < 420 ? 40 : 74, logo = !HRS.logos ? 0 : W < 420 ? 22 : 26;
+  const name = Math.min(210, Math.max(104, W * 0.27)) + logo;
+  return { W, H: box.clientHeight, name, side, logo, cw: (W - name - side) / 24 };
+}
+
+// The logo files as pictures a canvas can draw (the same files as ownerLogo in
+// web/app.js), each fetched once. One that is not here yet is drawn when it
+// comes; one that never comes leaves its slot empty, and is asked for again
+// a minute later.
+const LOGO_IMG = new Map();
+function logoImage(st) {
+  const f = logoFile(st);
+  if (!f) return null;
+  let e = LOGO_IMG.get(f);
+  if (!e || (e.failed && Date.now() - e.failed > 60000)) {
+    e = { img: new Image(), ok: false, failed: 0 };
+    LOGO_IMG.set(f, e);
+    e.img.onload = () => { e.ok = e.img.naturalWidth > 0; if (e.ok && !HRS.raf) HRS.raf = requestAnimationFrame(() => { HRS.raf = 0; drawHours(); }); };
+    e.img.onerror = () => { e.failed = Date.now(); };
+    e.img.src = '/owners/' + f + '.webp';
+  }
+  return e.ok ? e.img : null;
+}
+
+// On the same light tile as everywhere else: most logos are drawn for a white page.
+function drawLogo(g, img, w, h, cy) {
+  const k = Math.min((w - 2) / img.naturalWidth, (h - 2) / img.naturalHeight), iw = img.naturalWidth * k, ih = img.naturalHeight * k;
+  g.fillStyle = LOGO_TILE;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(0, cy - h / 2, w, h, 3); else g.rect(0, cy - h / 2, w, h);
+  g.fill();
+  g.drawImage(img, (w - iw) / 2, cy - ih / 2, iw, ih);
 }
 
 function renderHours() {
@@ -400,6 +434,7 @@ function renderHours() {
   const some = (h.stations || []).some(s => StationHours.total(s) > 0);
   card.hidden = !some;
   if (!some) return;
+  HRS.logos = h.stations.some(s => logoFile(s) && StationHours.total(s) > 0);
   const L = hoursLayout(box), fit = Math.floor((L.H - HRS.head) / HRS.rowH), size = L.W + 'x' + L.H;
   if (HRS.from === h && HRS.size === size) return;
   HRS.from = h; HRS.size = size;
@@ -426,11 +461,12 @@ function drawHours() {
   for (let i = first; i < o.rows.length; i++) {
     const s = o.rows[i], y = HRS.head + (i - first) * rh - off;
     if (y > L.H) break;
-    const cy = y + rh / 2, quiet = !!s.quiet;
+    const cy = y + rh / 2, quiet = !!s.quiet, room = L.name - L.logo - 8, img = logoImage(s);
+    if (img) drawLogo(g, img, L.logo - 4, rh - 2, cy);
     g.font = font; g.textAlign = 'left'; g.fillStyle = quiet ? warn : text;
     let nm = s.name || 'address ' + s.aids[0];
-    if (g.measureText(nm).width > L.name - 8) { while (nm.length > 3 && g.measureText(nm + '…').width > L.name - 8) nm = nm.slice(0, -1); nm = nm.trimEnd() + '…'; }
-    g.fillText(nm, 0, cy);
+    if (g.measureText(nm).width > room) { while (nm.length > 3 && g.measureText(nm + '…').width > room) nm = nm.slice(0, -1); nm = nm.trimEnd() + '…'; }
+    g.fillText(nm, L.logo, cy);
     s.spark.forEach((hr, j) => {
       const l = StationHours.level(hr[1]);
       g.fillStyle = l ? cols[l] : none;
@@ -449,20 +485,19 @@ function drawHours() {
   g.font = small; g.fillStyle = dim; g.textAlign = 'center';
   spark.forEach((hr, j) => { if (j % every === every - 1 && j < 23) g.fillText(hour(hr[0]), L.name + (j + 0.5) * L.cw, HRS.head / 2 - 1); });
   g.fillText('now', L.name + 23.5 * L.cw, HRS.head / 2 - 1);
-  g.textAlign = 'left'; g.fillText(!o.quiet ? 'busiest first' : L.name < 150 ? 'quiet first' : 'gone quiet, then busiest', 0, HRS.head / 2 - 1);
+  g.textAlign = 'left'; g.fillText(!o.quiet ? 'busiest first' : L.name - L.logo < 150 ? 'quiet first' : 'gone quiet, then busiest', 0, HRS.head / 2 - 1);
   if (L.side > 60) { g.textAlign = 'right'; g.fillText('readings', L.W - 2, HRS.head / 2 - 1); }
 }
 
 (function () {
   const box = $('#hrs-box');
-  let raf = 0;
-  box.addEventListener('scroll', () => { Charts.hideTip(); if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawHours(); }); }, { passive: true });
+  box.addEventListener('scroll', () => { Charts.hideTip(); if (!HRS.raf) HRS.raf = requestAnimationFrame(() => { HRS.raf = 0; drawHours(); }); }, { passive: true });
   box.addEventListener('pointermove', (e) => {
     const o = HRS.order, r = box.getBoundingClientRect(), y = e.clientY - r.top - HRS.head, L = hoursLayout(box);
     const s = o && y >= 0 ? o.rows[Math.floor((y + box.scrollTop) / HRS.rowH)] : null;
     if (!s) { Charts.hideTip(); return; }
     const j = Math.floor((e.clientX - r.left - L.name) / L.cw), hr = j >= 0 && s.spark[j];
-    Charts.showTip(e.clientX, e.clientY, (s.name || 'Unknown station') + ' (' + s.aids.join(', ') + ') · '
+    Charts.showTip(e.clientX, e.clientY, (s.name || 'Unknown station') + ' (' + s.aids.join(', ') + ')' + (s.owner ? ', ' + s.owner : '') + ' · '
       + (hr ? Charts.hhmm(hr[0]) + ' to ' + Charts.hhmm(hr[0] + HOUR_MS) + ' · ' + (hr[1] || 'no') + ' reading' + (hr[1] === 1 ? '' : 's') + (hr[2] != null ? ' · signal ' + Math.round(hr[2]) + ' dB' : '')
         : StationHours.total(s).toLocaleString('en-AU') + ' readings in the day')
       + ' · last heard ' + ago(Date.now() - s.last) + (s.quiet && s.gapMs ? ', usually every ' + spanText(s.gapMs) : ''));

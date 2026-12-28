@@ -334,12 +334,15 @@ function signalCell(r) {
     + (sat ? ' <span style="color: var(--warn)" title="The burst reached the ADC full scale: the stick is saturated, so the true signal is stronger than shown. Lower the SDR gain.">⚠ saturated</span>' : '');
 }
 
+// The logo's file for a station, without .webp; null when its owner has none.
+function logoFile(st) { return st && st.logo && /^[a-z0-9-]+$/.test(st.logo) ? st.logo : null; }
+
 // A station owner's logo, before the station's name: Flood-Net's own logo
 // files, kept on the Pi (/owners/<file>.webp), so it shows with no internet.
 // `slot` keeps the space when there is none, so a column of names lines up.
 // → '' when there is nothing to show and no slot is wanted.
 function ownerLogo(st, slot) {
-  const logo = st && st.logo && /^[a-z0-9-]+$/.test(st.logo) ? st.logo : null;
+  const logo = logoFile(st);
   const who = st && st.owner ? st.owner : '';
   if (!logo) return slot ? '<span class="olg none"' + (who ? ' title="' + esc('Owner: ' + who + ' (Flood-Net has no logo for them)') + '"' : '') + '></span>' : '';
   return '<span class="olg" title="' + esc('Owner: ' + who) + '"><img src="/owners/' + logo + '.webp" alt="' + esc(who) + '" loading="lazy" decoding="async"></span>';
