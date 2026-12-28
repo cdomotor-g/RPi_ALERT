@@ -125,6 +125,35 @@ test('kept across a restart, and forgotten after a week', () => {
   assert.equal(three.h.list().stations.length, 0, 'a station not heard for a week is gone');
 });
 
+test('through the agent: a burst knows how far its readings have got, until Flood-Net has them', () => {
+  const { Agent } = require('../lib/agent');
+  const { Config } = require('../lib/config');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpa-journey-'));
+  const cfg = new Config(path.join(dir, 'config.json')).load();
+  cfg.update({ meganet: { token: 'mgn_test_token', endpoints: ['http://127.0.0.1:9/rest/v1'], stationsUrls: [] }, audio: { enabled: false } });
+  const agent = new Agent({ dataDir: dir, config: cfg, assumeClock: true, rtcDir: path.join(dir, 'no-rtc') });
+  const session = { name: () => 'RTL-SDR 1', kind: 'sdr', key: 'sdr|1', point: () => 'rpi-test-sdr1' }, sent = [], out = [], queued = [];
+  agent.uplink.addReading = (r) => queued.push(r);
+  agent.on('burst-sent', (o) => sent.push(o)); agent.on('burst-outcome', (o) => out.push(o));
+  const read = (aid) => agent.deviceReading(session, { alert_id: aid, value_raw: 5, protocol: 'alert', fmt: 'ABF', freq_mhz: 151.5 });
+  agent.deviceEvent(session, 'burst', { ms: 120, peakDb: -20, nfDb: -45 });
+  read(6129); read(6130);
+  agent.burstOutcome(session, { readings: 2, copies: 0, shadows: 0, alert2: 0, decoded: true });
+  const b = agent.bursts[0];
+  assert.deepEqual(out[0].send, { q: 2, st: 0, rf: 0 }, 'two readings waiting');
+  assert.deepEqual(queued.map(r => r.burst), [[b.t, b.key], [b.t, b.key]]);
+  agent.uplink.onSettled([{ burst: [b.t, b.key], ok: true }, { burst: [1, 'long gone'], ok: true }]);
+  agent.uplink.onSettled([{ burst: [b.t, b.key], ok: false }]);
+  assert.deepEqual(sent.map(s => s.bursts.length), [1, 1]);
+  assert.deepEqual(b.send, { q: 2, st: 1, rf: 1 });
+  // A burst nothing came out of, and a reading a radio handed over with no burst.
+  agent.deviceEvent(session, 'burst', { ms: 90 });
+  agent.burstOutcome(session, { readings: 0, copies: 0, shadows: 0, alert2: 0, decoded: false });
+  read(6131);
+  const j = agent.journey();
+  assert.deepEqual([j.bursts, j.loose, j.undecoded, j.readings], [2, 1, 1, 3]);
+});
+
 test('through the agent: a reading names its burst, and the burst carries who it was for the waterfall', () => {
   const { Agent } = require('../lib/agent');
   const { Config } = require('../lib/config');

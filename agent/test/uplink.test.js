@@ -246,3 +246,22 @@ test('a receiver reports itself with its point id, kind and approximate location
   assert.equal(r.receiver, 'quansheng');
   up.stop(); await m.close();
 });
+
+test('each batch done with says which bursts it held, and MegaNet is not sent them', async () => {
+  const m = await stub.start();
+  const { up } = rig(m), done = [];
+  up.onSettled = (list) => done.push(...list);
+  up.load().start();
+  const t = Date.now();
+  up.addReading({ point: 'rpi-abc-sdr1', protocol: 'alert', alert_id: 6129, value_raw: 1, ts: t, burst: [t, 'stick@151.5'] });
+  up.addReading({ point: 'rpi-abc-sdr1', protocol: 'alert', alert_id: 6130, value_raw: 2, ts: t });
+  up.sendNow();
+  assert.ok(await until(() => up.status().accepted === 2));
+  assert.deepEqual(done, [{ burst: [t, 'stick@151.5'], ok: true }]);
+  assert.ok(!JSON.stringify(m.calls.filter(c => c.fn === 'ingest_http')).includes('stick@151.5'));
+  // Refused outright: said as not stored.
+  up.settled([{ burst: [t, 'a'] }, { burst: [t, 'b'] }], new Set([1]));
+  up.settled([{ burst: [t, 'c'] }], null);
+  assert.deepEqual(done.slice(1).map(x => x.ok), [true, false, false]);
+  up.stop(); await m.close();
+});

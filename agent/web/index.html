@@ -80,9 +80,10 @@
               <div class="kr"><span class="k" title="How far a burst stood above the noise floor, in the bands Flood-Net's map uses">strength</span>
                 <span class="k bl-d good" title="15 dB or more over the noise floor: good">15+ dB</span>
                 <span class="k bl-d ok" title="6 to 15 dB over the noise floor: ok">6–15</span>
-                <span class="k bl-d poor" title="Under 6 dB over the noise floor: poor">under 6</span></div>
+                <span class="k bl-d poor" title="Under 6 dB over the noise floor: poor">under 6</span>
+                <span class="k" title="The four lights at the end of a row: heard, decoded, waiting to be sent, stored in Flood-Net. Filled: it got there. A ring: not yet. Red: it did not decode, or was refused. A dash: nothing to send"><span class="ks4"><b class="on"></b><b class="on"></b><b class="on"></b><b class="off"></b></span>heard, decoded, sent, stored</span></div>
             </div>
-            <div class="blrow"><b title="Newest first, one under another. The oldest rows may be from further back than the waterfall shows: those have no dot on it, so no line">Bursts</b><span class="dim nowrap"><span title="What the named address measures, as the station register says: WL water level, RN rain, BT battery, ? not known">type</span> · <span title="What the burst carried: the named address's value (point at a row for every address and value). — when nothing was read.">value</span> · channel · <span title="How far the burst stood above the noise floor, in dB. Green: 15 dB or more (good). Amber: 6 to 15 dB (ok). Red: under 6 dB (poor). The bands Flood-Net's map uses.">dB</span> · age</span></div></div>
+            <div class="blrow"><b title="Newest first, one under another. The oldest rows may be from further back than the waterfall shows: those have no dot on it, so no line">Bursts</b><span class="dim nowrap"><span title="What the named address measures, as the station register says: WL water level, RN rain, BT battery, ? not known">type</span> · <span title="What the burst carried: the named address's value (point at a row for every address and value). — when nothing was read.">value</span> · channel · <span title="How far the burst stood above the noise floor, in dB. Green: 15 dB or more (good). Amber: 6 to 15 dB (ok). Red: under 6 dB (poor). The bands Flood-Net's map uses.">dB</span> · age · <span title="How far the burst has got: heard, decoded, waiting to be sent, stored in Flood-Net">stage</span></span></div></div>
           <div class="blist" id="wfz-list"></div>
         </div>
       </div>
@@ -662,6 +663,7 @@
 <script src="hours.js"></script>
 <script src="closeup.js"></script>
 <script src="livetrace.js"></script>
+<script src="journey.js"></script>
 <script src="app.js"></script>
 <script src="board.js"></script>
 <script src="kinds.js"></script>

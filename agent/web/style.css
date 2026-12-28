@@ -339,7 +339,7 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 
 /* ── 0.27.0: layout B. The radio first with a
    close-up of the monitored channels, and one chart for this Pi. ── */
-.wfz { display: grid; grid-template-columns: minmax(0, 1fr) 440px; margin: 4px 0 8px; }
+.wfz { display: grid; grid-template-columns: minmax(0, 1fr) 468px; margin: 4px 0 8px; }
 .wfz canvas.spectrum.zoom { height: 90px; border-radius: 0; }
 .bl-d.good { color: var(--ok); } .bl-d.ok { color: var(--warn); } .bl-d.poor { color: var(--bad); }
 .radio.whole canvas.spectrum { height: 120px; }
@@ -409,7 +409,7 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .wfkey i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .wfkey .a2 { color: var(--alert2); font-weight: 700; }
 .wfkey .kt { color: var(--dim); font-weight: 600; font-size: .9em; margin-left: .3em; } .wfkey .kt:first-child { margin-left: 0; }
-.bl { position: absolute; left: 10px; right: 10px; display: grid; grid-template-columns: 8px minmax(0, 1fr) 18px 54px auto 22px 34px; gap: 6px; align-items: center;
+.bl { position: absolute; left: 10px; right: 10px; display: grid; grid-template-columns: 8px minmax(0, 1fr) 18px 54px auto 22px 34px 26px; gap: 6px; align-items: center;
   font-size: .8em; line-height: 16px; }
 .bl i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
 .bl i.ok, .bl i.a2, .wfkey i.ok { background: var(--ok); } .bl i.rep, .wfkey i.rep { background: color-mix(in srgb, var(--ok) 45%, var(--panel2)); } .bl i.bad, .wfkey i.bad { background: var(--bad); }
@@ -433,6 +433,13 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 .bl-t { color: var(--dim); font-size: .85em; font-weight: 600; letter-spacing: .02em; text-align: center; white-space: nowrap; }
 .bl-t.unk { opacity: .7; font-weight: 400; }
 .bl-none { padding: 10px; }
+/* How far the burst has got (0.46): heard, decoded, waiting to be sent, stored in Flood-Net. */
+.bl-s, .wfkey .ks4 { display: inline-flex; align-items: center; justify-content: space-between; }
+.bl-s b, .wfkey .ks4 b { width: 5px; height: 5px; border-radius: 50%; box-sizing: border-box; flex: none; }
+.bl-s b.on, .wfkey .ks4 b.on { background: var(--ok); } .bl-s b.bad { background: var(--bad); }
+.bl-s b.off, .wfkey .ks4 b.off { border: 1px solid var(--dim); }
+.bl-s b.none { height: 1px; border-radius: 0; background: var(--dim); opacity: .6; }
+.wfkey .ks4 { width: 26px; }
 @media (max-width: 760px) {
   .wfz { grid-template-columns: 1fr; }
   .wfz canvas.waterfall.zoom { border-radius: 0; height: 300px; }
@@ -443,8 +450,9 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 /* A phone: the channel's MHz before the point left out, and a narrower value
    column, so a station's name keeps most of the row. */
 @media (max-width: 480px) {
-  .bl { grid-template-columns: 8px minmax(0, 1fr) 16px 44px auto 18px 30px; gap: 5px; left: 8px; right: 8px; }
+  .bl { grid-template-columns: 8px minmax(0, 1fr) 16px 44px auto 18px 28px 19px; gap: 4px; left: 8px; right: 8px; }
   .bl .bl-cm { display: none; }
+  .bl-s b { width: 4px; height: 4px; }
 }
 
 .pi-card canvas.pi-plot { width: 100%; height: 330px; display: block; touch-action: pan-y; cursor: crosshair; }
@@ -478,6 +486,25 @@ html.kiosk .reload-note { display: none; }
 @media (prefers-color-scheme: light) { :root:not(.kiosk) #wfz-lead .cl2 { stroke: color-mix(in srgb, var(--c) 72%, #000); } }
 .wfkey svg.ks .a2d { fill: var(--alert2); stroke: #fff; stroke-width: 1; }
 .wfz-side { padding-left: 28px; }
+
+/* The bursts' tracks (0.46, web/journey.js): lanes beside the waterfall, and a
+   strip over and under the cards for them to run across in. */
+.tracks .wfz { grid-template-columns: minmax(0, 1fr) 520px; } .tracks .wfz-side { padding-left: 48px; }
+@media (min-width: 2000px) { .tracks .wfz { grid-template-columns: minmax(0, 1fr) 500px; } .tracks .wfz-side { padding-left: 57px; } }
+.tracks .duo { margin-top: 31px; } .tracks .kinds-card { margin-top: 38px; }
+.tracks .kinds-card .card-head > *, .tracks #radio > .card-head > * { position: relative; z-index: 3; background: var(--panel); box-shadow: 4px 0 0 var(--panel), -4px 0 0 var(--panel); }
+.tracks .kinds-card .card-head { width: 100%; }
+#tracks, #track-dots { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
+#tracks path { fill: none; stroke: var(--c); stroke-linecap: round; stroke-linejoin: round; transition: stroke-opacity 1.2s; }
+#tracks .ln { stroke-width: 1.5; stroke-opacity: .24; }
+#tracks .c2 { stroke-width: 1.8; stroke-opacity: .5; } #tracks .c1 { stroke-width: 2.2; stroke-opacity: .95; } #tracks .dt { stroke-width: 5; }
+#tracks .trk { animation: trackin .5s ease-out; transition: opacity .6s; } #tracks .trk.gone { opacity: 0; }
+@keyframes trackin { from { opacity: 0; } }
+#tracks .fresh .ln { stroke-opacity: .95; stroke-width: 2; }
+#tracks.lit .trk:not(.on) { opacity: .3; } #tracks .trk.on .ln { stroke-opacity: 1; stroke-width: 2.4; }
+.kiosk #tracks path, .kiosk #tracks .trk { transition: none; animation: none; }
+#track-dots i { position: absolute; left: 0; top: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px var(--panel), 0 0 9px 2px var(--c); offset-rotate: 0deg; }
+@media (prefers-color-scheme: light) { :root:not(.kiosk) #tracks path { stroke: color-mix(in srgb, var(--c) 78%, #000); } }
 @media (max-width: 760px) { .wfz-side { padding-left: 0; } }
 
 /* Heard, by kind (0.37): bars of the readings in This Pi's window, by owner, protocol, type, frequency and path. */
@@ -504,6 +531,16 @@ html.kiosk .reload-note { display: none; }
   border-radius: var(--radius); margin: 12px max(16px, calc((100% - 1368px) / 2)) 0; }
 .kiosk .strip { margin-left: max(16px, calc((100% - 1848px) / 2)); margin-right: max(16px, calc((100% - 1848px) / 2)); }
 .stat { position: relative; background: var(--panel); padding: 9px 12px 8px; min-width: 0; }
+/* A burst's journey (0.46): its four stages side by side, joined by chevrons, each lit in the burst's own colour. */
+.stat.jn { background: color-mix(in srgb, var(--accent) 7%, var(--panel)); }
+.stat.jn1::after, .stat.jn2::after, .stat.jn3::after { content: "›"; position: absolute; right: -9px; top: 50%; margin-top: -9px; width: 17px; height: 17px; z-index: 3; border-radius: 50%;
+  background: var(--panel); border: 1px solid var(--line); box-sizing: border-box; color: var(--text); font-weight: 700; font-size: 14px; line-height: 13px; text-align: center; }
+.stat .jglow { position: absolute; inset: 0; z-index: 1; border-radius: 6px; pointer-events: none; box-shadow: 0 0 0 2px var(--c), 0 0 18px 2px color-mix(in srgb, var(--c) 55%, transparent);
+  background: color-mix(in srgb, var(--c) 16%, transparent); animation: glowfade 1.6s ease-out forwards; }
+.kiosk .stat .jglow { animation: none; }
+/* The bursts waiting now, a dot each in its colour. */
+.stat .jrest { position: absolute; right: 14px; bottom: 9px; display: flex; gap: 3px; }
+.stat .jrest i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
 /* The four corner cells are rounded like the panel; which two are the top right and the bottom left goes by the columns. */
 .stat { --r: calc(var(--radius) - 1px); }
 .stat:first-child { border-top-left-radius: var(--r); } .stat:last-child { border-bottom-right-radius: var(--r); }
@@ -531,6 +568,7 @@ html.kiosk .reload-note { display: none; }
   .stat:nth-child(5) { border-top-right-radius: var(--r); } .stat:nth-child(11) { border-bottom-left-radius: var(--r); }
 }
 @media (max-width: 860px) {
+  .stat.jn::after { display: none; }
   .strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stat:nth-child(5), .stat:nth-child(11) { border-radius: 0; }
   .stat:nth-child(3) { border-top-right-radius: var(--r); } .stat:nth-child(13) { border-bottom-left-radius: var(--r); }
@@ -543,6 +581,11 @@ html.kiosk .reload-note { display: none; }
 }
 @media (min-width: 1600px) {
   .strip { margin-left: 16px; margin-right: 16px; }
+  /* The journey's row is the lower one, next to the Radio card its tracks come from. */
+  .stat { order: 1; } .stat:nth-child(-n+7) { order: 2; }
+  .strip .stat:nth-child(1), .strip .stat:nth-child(7), .strip .stat:nth-child(8), .strip .stat:nth-child(14) { border-radius: 0; }
+  .strip .stat:nth-child(8) { border-top-left-radius: var(--r); } .strip .stat:nth-child(14) { border-top-right-radius: var(--r); }
+  .strip .stat:nth-child(1) { border-bottom-left-radius: var(--r); } .strip .stat:nth-child(7) { border-bottom-right-radius: var(--r); }
   /* A little smaller on a computer's screen, so more of the page below shows (0.41). */
   html:not(.kiosk) .strip { margin-top: 10px; }
   html:not(.kiosk) .stat { padding: 6px 12px 5px; }

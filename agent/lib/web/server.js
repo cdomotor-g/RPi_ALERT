@@ -411,8 +411,10 @@ class WebServer {
     a.on('token-request', (t) => this.broadcast('token-request', t));
     a.on('remote', () => this.broadcast('remote', {}));
     a.on('survey', () => this.broadcast('survey', {}));
-    a.on('burst', (b) => this.broadcast('burst', b));
-    a.on('burst-outcome', (o) => this.broadcast('burst-outcome', o));
+    const now = () => (a.journey ? { now: a.journey() } : {});
+    a.on('burst', (b) => this.broadcast('burst', Object.assign({}, b, now())));
+    a.on('burst-outcome', (o) => this.broadcast('burst-outcome', Object.assign({}, o, now())));
+    a.on('burst-sent', (o) => this.broadcast('burst-sent', Object.assign({}, o, now())));
     a.on('tick', () => { this.broadcast('tick', { t: Date.now() }); this.askLive(); });
     a.on('live-trace', (t) => this.sendLive(t));
     let devTimer = null;

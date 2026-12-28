@@ -20,6 +20,8 @@
     return String(o).replace(/^Bureau of Meteorology$/i, 'Bureau').replace(/ (City|Regional|Shire) Council$/i, '').replace(/ Council$/i, '')
       .replace(/^Lockyer Valley$/, 'Lockyer V.').trim();
   }
+  // A frequency as its bar says it: three decimals at least.
+  const freqText = (f) => String(f).replace(/0+$/, '').replace(/\.$/, '.0').padEnd(7, '0');
   const TYPES = { WL: 'water level', RN: 'rain', BT: 'battery', '?': 'unknown' };
   const TYPE_TIP = { WL: 'Water level, as the station register lists the address', RN: 'Rain, as the station register lists the address', BT: 'Battery voltage, as the station register lists the address', '?': 'The station register does not say what the address measures' };
 
@@ -53,7 +55,7 @@
       { label: 'ALERT2', n: pr('alert2'), c: '--alert2', a2: true, tip: 'ALERT2: ' + fmt(pr('alert2')) + ' readings, ' + pct(pr('alert2')) }] });
     const ty = (k) => d.types.find(t => t.label === k) || { n: 0 };
     G.push({ name: 'Type', bars: ['WL', 'RN', 'BT', '?'].map(k => ({ label: k, sub: TYPES[k], n: ty(k).n, n2: ty(k).n2, c: k === '?' ? GREY : TYPE, tip: TYPE_TIP[k] + ': ' + fmt(ty(k).n) + ' readings, ' + pct(ty(k).n) + split(ty(k)) })) });
-    G.push({ name: 'Frequency (MHz)', bars: d.freqs.filter(f => f.label).map(f => ({ label: f.label.replace(/0+$/, '').replace(/\.$/, '.0').padEnd(7, '0'), n: f.n, n2: f.n2, c: freqColor(f.label),
+    G.push({ name: 'Frequency (MHz)', bars: d.freqs.filter(f => f.label).map(f => ({ label: freqText(f.label), n: f.n, n2: f.n2, c: freqColor(f.label),
       tip: f.label + ' MHz: ' + fmt(f.n) + ' readings, ' + pct(f.n) + split(f) })) });
     const paths = new Map(), addP = (key, label, q, c, tip, a2) => { const p = paths.get(key) || { label, n: 0, n2: 0, c, tip, a2 }; p.n += q.n; p.n2 += a2 ? q.n : q.n2 || 0; paths.set(key, p); };
     for (const p of d.paths) {
@@ -97,6 +99,7 @@
     if (!card || !plot) return;
     const d = K.data, W = plot.clientWidth;
     const phone = W < 600;
+    K.spots = null;
     const note = document.getElementById('kinds-note');
     if (!d) { plot.innerHTML = '<div class="kinds-empty dim">Counting…</div>'; return; }
     const span = typeof timeRange === 'function' ? timeRange() : null;
@@ -153,10 +156,12 @@
       // "+1" on a bar that tall goes beside the number instead of over the heading.
       plot.style.height = '';
       const Hp = plot.clientHeight || 204;
-      const top = 16, bot = 64, left = 46, gap = 26;
+      // With the bursts' tracks coming down to the bars, room over the highest for their ends.
+      const top = typeof tracksOn === 'function' && tracksOn() ? 27 : 16, bot = 64, left = 46, gap = 26;
       const nb = G.reduce((a, g) => a + g.bars.length, 0), bw = (W - left - gap * (G.length - 1) - 8) / nb;
       const Y = (v) => top + (Hp - top - bot) * (1 - v / sc.top);
       for (let t = 0; t <= sc.top + 1e-9; t += sc.step) s += '<line x1="' + left + '" x2="' + (W - 4) + '" y1="' + Y(t).toFixed(1) + '" y2="' + Y(t).toFixed(1) + '" stroke="' + css('--line') + '"/><text x="' + (left - 6) + '" y="' + (Y(t) + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="' + css('--dim') + '">' + tick(t) + '</text>';
+      K.spots = new Map();
       let x = left + 4;
       G.forEach((g, gi) => {
         const gx = x;
@@ -174,6 +179,7 @@
           if (rise(g, b)) inner += glow(bx, y, w, Math.max(1, Y(0) - y))
             + (y - 19 < 18 ? plus(cx + 3.6 * String(fmt(b.n)).length + 5, y - 5, rise(g, b)) : plus(cx, y - 19, rise(g, b), 'middle'));
           s += bar(b, inner);
+          K.spots.set(g.name + '|' + b.label, { cx, w, y: y - 17 });
           if (b.logo) imgs += '<img class="klg" src="/owners/' + encodeURIComponent(b.logo) + '.webp" alt="" style="left:' + (cx - 9).toFixed(1) + 'px;top:' + (Y(0) + 4).toFixed(1) + 'px">';
           x += bw;
         }
@@ -190,7 +196,33 @@
         + (d.from === 'hours' ? ' Counted by the hour, so the first hour may reach a little further back.' : '')
         + (d.from === 'minutes' && d.since && d.since > d.t0 + 60000 ? ' Counting since ' + Charts.hhmm(d.since) + ', when the agent started.' : '');
     }
+    if (typeof redrawTracks === 'function') redrawTracks();
   }
+
+  // Where a burst's bars are, for its track down to them (web/journey.js): on the
+  // page, the middle, the width and a place just over the number of each. fate:
+  // as in app.js. None while the chart shows a stretch of the past.
+  window.kindsSpots = function (b, fate, hz) {
+    const plot = document.getElementById('kinds-plot'), at = K.spots;
+    if (!at || !plot || (typeof timeRange === 'function' && timeRange().zoomed)) return [];
+    const R = plot.getBoundingClientRect(), keys = new Set(), one = (g, l, or) => { const k = [l].concat(or || []).map(x => g + '|' + x).find(x => at.has(x)); if (k) keys.add(k); };
+    if (fate === 'rep') one('Not new', 'repeats');
+    else if (fate === 'bad') one('Not new', 'did not decode');
+    else if (fate === 'ok') {
+      for (const w of burstWho(b)) {
+        one('Owner', w.owner ? shortOwner(w.owner) : 'unknown', w.owner ? 'others' : null);
+        one('Protocol', w.protocol === 'alert2' ? 'ALERT2' : 'ALERT');
+        one('Type', kindShort(w.kind).s, '?');
+      }
+      if (hz) one('Frequency (MHz)', freqText((hz / 1e6).toFixed(4)));
+      for (const r of S.readings) {
+        if (r.burstT !== b.t || (b.key && r.receiverKey && r.receiverKey !== b.key)) continue;
+        const p = r.via || { how: 'unknown', via: [] };
+        one('Came through', p.how === 'direct' ? 'straight' : p.how === 'unknown' ? 'not known' : p.how === 'alert2' ? p.via.join(' › ') + ' (A2)' : p.via[0], 'others');
+      }
+    }
+    return [...keys].map(k => { const s = at.get(k); return { id: k, cx: R.left + s.cx, w: s.w, y: R.top + window.scrollY + s.y }; });
+  };
 
   // Which bars went up between two counts of the same window, and by how much.
   function rises(a, b) {

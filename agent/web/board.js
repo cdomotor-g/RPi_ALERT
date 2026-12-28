@@ -307,7 +307,7 @@ const CARD_ICONS = {
   heard: '<path d="M12 21V11"/><circle cx="12" cy="9" r="1.6"/><path d="M8.2 5.6a5.4 5.4 0 0 0 0 6.8M15.8 5.6a5.4 5.4 0 0 1 0 6.8M5.6 3.4a9 9 0 0 0 0 11.2M18.4 3.4a9 9 0 0 1 0 11.2"/>',
   alert: '<path d="M2 15h3V8h3v7h3V8h3v7h3V8h3v7h2"/>',
   alert2: '<rect x="3" y="5" width="18" height="5" rx="1.2"/><rect x="3" y="14" width="18" height="5" rx="1.2"/><path d="M6.5 7.5h3M6.5 16.5h3M13 7.5h4.5M13 16.5h4.5"/>',
-  rx: '<rect x="2.5" y="8" width="14" height="8" rx="2"/><path d="M16.5 10.5h3v3h-3M6 12h6"/><path d="M19.5 12h2"/>',
+  decoded: '<path d="M2.5 11h3l2-5.5 3.2 11 2.3-5.5h3"/><path d="M14.5 17.2l2.4 2.4 4.6-5"/>',
   send: '<path d="M7 17.5h-.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 16.6 8.1 3.8 3.8 0 0 1 17.5 17.5H17"/><path d="M12 19.5v-7M9 15l3-3 3 3"/>',
   wait: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
@@ -349,7 +349,7 @@ function gridCells(box, cells) {
   }
   cells.forEach((c, i) => {
     const el = box.children[i], si = $('.si', el);
-    const cls = 'stat' + (c.st ? ' ' + c.st : '') + (c.cls ? ' ' + c.cls : '') + (c.long ? ' long' : '');
+    const cls = 'stat' + (c.st ? ' ' + c.st : '') + (c.cls ? ' ' + c.cls : '') + (c.long ? ' long' : '') + (c.j ? ' jn jn' + c.j : '');
     if (el.className !== cls) el.className = cls;
     if ((c.tip || '') !== (el.getAttribute('title') || '')) el.setAttribute('title', c.tip || '');
     setHtml(si, cardIcon(c.icon));
@@ -360,7 +360,7 @@ function gridCells(box, cells) {
     const was = (name, v) => { const o = el.dataset[name]; el.dataset[name] = String(v); return fresh && o != null && o !== String(v) ? o : null; };
     if (c.n != null) {
       const o = was('n', c.n);
-      if (o != null && c.n > Number(o)) { flare(el, 'sglow'); flare(el, 'splus', '+' + (c.n - Number(o)).toLocaleString('en-AU')); }
+      if (o != null && c.n > Number(o)) { if (!c.j) flare(el, 'sglow'); flare(el, 'splus', '+' + (c.n - Number(o)).toLocaleString('en-AU')); }
     }
     if (c.turn != null) {
       const o = was('t', c.turn), svg = si.firstElementChild;
@@ -379,6 +379,7 @@ function renderGrid() {
   gridCells(box, TopGrid.cells(s, { upd: S.upd, newest: S.newest, authed: !!(s.auth && s.auth.authed), receivers: receivers().filter(d => d.kind !== 'gps'),
     burstT: S.bursts.length ? S.bursts[0].t : 0, now: Date.now(), ago, states: UPDATE_STATES,
     day: (t) => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) }));
+  waitingDots();
 }
 
 // ── the stations heard, by the hour ─────────────────────────────────────────

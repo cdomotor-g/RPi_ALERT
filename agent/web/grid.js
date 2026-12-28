@@ -3,9 +3,11 @@
 // the agent's status. The strip that stood there and the number cards beside
 // the radio are one grid now, and two that said the same thing are one cell:
 //
-//   the count of readings and where they go:  Flood-Net (its state, the last
-//     post, the name it posts as) · Waiting to send · Stored in Flood-Net ·
-//     Readings heard · ALERT · ALERT2 · Receivers
+//   a burst's journey (0.46), one stage after the other, side by side:  Heard
+//     (the bursts, and the receivers that hear them) · Decoded (the readings
+//     that came out) · Waiting to send · Stored in Flood-Net
+//   where they go and what they are:  Flood-Net (its state, the last post, the
+//     name it posts as) · ALERT · ALERT2
 //   how this base station is doing:  Version (the release, its date, whether a
 //     newer one is out, how updates arrive, how the last one went) · This Pi ·
 //     Temperature · Power · Clock · Location · Also
@@ -16,7 +18,8 @@
 //   TopGrid.cells(status, { upd, newest, authed, receivers, burstT, now, ago, day, states })
 //     → [{ k: its name, v: the big words, side: small words beside them, sub: the line under,
 //          st: 'ok' | 'warn' | 'bad' | '', tip, icon, cls,
-//          n: a count (the cell glows when it goes up),
+//          n: a count (the cell glows when it goes up), j: a stage of the journey (web/journey.js
+//          lights it, in the burst's own colour, so it does not glow by itself as well),
 //          pulse: (the icon rings when this changes; 'minute': once a minute too), turn: (the icon turns over when this goes down) }]
 
 (function (root, factory) {
@@ -47,9 +50,9 @@
   // red from 500 (Flood-Net out of reach for a while).
   function waiting(s) {
     const m = s.meganet || {}, hold = m.waitingForClock || 0, n = (m.queued || 0) + hold;
-    return { k: 'Waiting to send', v: num(n), icon: 'wait', turn: n, st: n >= 500 ? 'bad' : n >= 50 ? 'warn' : 'ok',
+    return { k: 'Waiting to send', j: 3, v: num(n), icon: 'wait', turn: n, st: n >= 500 ? 'bad' : n >= 50 ? 'warn' : 'ok',
       side: hold ? hold + ' wait for the clock' : '', sub: n ? 'kept here until Flood-Net takes them' : 'nothing waiting',
-      tip: 'Readings kept on this Pi that have not reached Flood-Net yet: sent once it can be reached, and once the clock is set. Amber from 50, red from 500.' };
+      tip: 'A burst\'s journey, 3 of 4: waiting. Readings kept on this Pi that have not reached Flood-Net yet: sent once it can be reached, and once the clock is set. Amber from 50, red from 500.' };
   }
 
   function version(s, x) {
@@ -122,16 +125,20 @@
     x = Object.assign({ now: Date.now(), ago: (ms) => Math.round(ms / 1000) + ' s ago', day: (t) => new Date(t).toDateString(), receivers: [] }, x);
     const c = s.counts || {}, m = s.meganet || {}, all = c.readings || 0;
     const on = x.receivers.filter(d => d.state === 'running').length, of = x.receivers.length;
+    // A radio that hands over readings with no burst of its own still heard them.
+    const heard = (c.bursts || 0) + (c.loose || 0), dup = m.duplicates || 0;
     return [
-      floodNet(s, x),
+      { k: 'Heard', j: 1, v: num(heard), n: heard, icon: 'heard', pulse: x.burstT || 0, st: !of ? 'warn' : on === of ? 'ok' : 'warn',
+        side: 'bursts since the agent started', sub: !of ? 'no receivers found' : on + ' of ' + of + ' receiver' + (of === 1 ? '' : 's') + ' receiving',
+        tip: 'A burst\'s journey, 1 of 4: heard on the air. Every burst since the agent last started, and how many receivers are receiving now, of those this Pi has (each channel of a stick is one). The icon rings when a burst comes in.' },
+      { k: 'Decoded', j: 2, v: num(all), n: all, icon: 'decoded', side: 'readings since the agent started', sub: c.undecoded ? num(c.undecoded) + ' burst' + (c.undecoded === 1 ? '' : 's') + ' did not decode' : 'every burst decoded',
+        tip: 'A burst\'s journey, 2 of 4: decoded. Every reading that came out of a burst since the agent last started. One burst can carry several readings, and a repeat carries none that is new.' },
       waiting(s),
-      { k: 'Stored in Flood-Net', v: num(m.accepted), n: Number(m.accepted) || 0, icon: 'floodnet', sub: 'new to it, since the agent started',
-        tip: 'Readings Flood-Net has taken from this Pi since the agent last started and did not already have from another base station.' },
-      { k: 'Readings heard', v: num(all), n: all, icon: 'heard', sub: 'since the agent started', tip: 'Every reading decoded here since the agent last started.' },
+      { k: 'Stored in Flood-Net', j: 4, v: num(m.accepted), n: Number(m.accepted) || 0, icon: 'floodnet', side: 'new to it since the agent started', sub: dup ? num(dup) + ' more it already had' : '',
+        tip: 'A burst\'s journey, 4 of 4: stored. Readings Flood-Net has taken from this Pi since the agent last started and did not already have. Those it already had, from another base station, are counted under it.' },
+      floodNet(s, x),
       { k: 'ALERT', v: num(c.alert), n: c.alert || 0, icon: 'alert', cls: 'i-alert', sub: pct(c.alert || 0, all), tip: 'Readings heard on legacy ALERT.' },
       { k: 'ALERT2', v: num(c.alert2), n: c.alert2 || 0, icon: 'alert2', cls: 'i-alert2', sub: pct(c.alert2 || 0, all), tip: 'Readings heard on ALERT2.' },
-      { k: 'Receivers', v: on + ' / ' + of, icon: 'rx', pulse: x.burstT || 0, st: !of ? 'warn' : on === of ? 'ok' : 'warn',
-        sub: !of ? 'none found' : on === of ? 'all receiving' : (of - on) + ' not receiving', tip: 'The receivers receiving now, of those this Pi has: each channel of a stick is one. The icon rings when a burst comes in.' },
       version(s, x), thisPi(s, x), temperature(s), power(s), clock(s), location(s), also(s),
     ];
   }

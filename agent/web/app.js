@@ -529,9 +529,10 @@ const FIT_MIN = 760, FIT_MAX = 1250;
 function fitWide() {
   const duo = $('.duo'), kinds = $('#kinds-card');
   if (!duo || !kinds || typeof HRS === 'undefined') return;
+  tracksRoom();             // the strips the bursts' tracks run in, over and under the cards (web/journey.js)
   let h = 0;
   if (window.matchMedia('(min-width: 1600px)').matches && !$('#radio').hidden) {
-    h = Math.floor(window.innerHeight - (duo.getBoundingClientRect().top + window.scrollY) - kinds.offsetHeight - 12 - 6);
+    h = Math.floor(window.innerHeight - (duo.getBoundingClientRect().top + window.scrollY) - kinds.offsetHeight - parseFloat(getComputedStyle(kinds).marginTop) - 6);
     h = KIOSK && h < FIT_MIN ? 0 : Math.max(FIT_MIN, Math.min(FIT_MAX, h));
   }
   if (Number(duo.dataset.h || 0) === h) return;
@@ -1600,11 +1601,12 @@ function drawZoom(sticks, R, z) {
     const ty = shown ? kindShort(lead && lead.kind) : null;
     const tip = hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz' + (off != null ? ' · carrier ' + offText(off) + ' off the channel' : b.read && b.read.cfoSplit ? ' · two carriers in one burst' : '')
       + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '');
-    if (dot) { dot._li = String(out.length); leadMarks.push(dot); }
-    out.push('<div class="bl' + (isA2 ? ' a2' : '') + '" data-li="' + out.length + '" style="top:' + Math.round(y) + 'px" title="' + esc(tip) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
+    if (dot) { dot._li = String(out.length); dot._f = f; leadMarks.push(dot); }
+    const way = Journey.words(b, f), lamps = Journey.lights(b, f).map(c => '<b class="' + c + '"></b>').join('');
+    out.push('<div class="bl' + (isA2 ? ' a2' : '') + '" data-li="' + out.length + '" style="top:' + Math.round(y) + 'px" title="' + esc(tip + '\n' + way) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
       + '<span class="bl-t' + (ty ? ' ' + ty.c : ' none') + '"' + (ty ? ' title="' + esc(ty.t) + '"' : '') + '>' + esc(ty ? ty.s : '') + '</span>'
       + '<span class="bl-v' + (shown ? '' : ' none') + '">' + esc(shown ? listValue(shown.value) : '—') + '</span>'
-      + '<span class="bl-c">' + chanShort(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span></div>');
+      + '<span class="bl-c">' + chanShort(Channels.mhz(m.hz)) + '</span><span class="bl-d' + band + '">' + esc(snr) + '</span><span class="bl-a">' + esc(ago(Date.now() - b.t).replace(' ago', '').replace('just now', 'now')) + '</span><span class="bl-s" role="img" aria-label="' + esc(way) + '">' + lamps + '</span></div>');
   }
   if (under && out.length) list.style.height = (top + out.length * ROW + 7) + 'px';
   setHtml(list, out.length ? out.join('') : '<div class="dim small bl-none">No burst on these channels yet.</div>');
@@ -1615,10 +1617,13 @@ function drawZoom(sticks, R, z) {
 // Each of the newest bursts in a colour of its own: a line from its dot on the
 // close-up to its row in the list, strong at both ends and faint along the
 // middle, and a half-ring in the same colour clasping each end. The one pointed
-// at (its row, or its dot) has its whole line lit. Only the newest LEAD_N:
+// at (its row, or its dot) has its whole line lit. With the tracks on (a wide
+// screen, 0.46) the line runs along the burst's own lane beside the waterfall,
+// where its track goes on up to the cards and down to the bars
+// (web/journey.js); elsewhere it goes straight across. Only the newest LEAD_N:
 // older ones pile up and the lines would knot. On a narrow screen the list sits
 // under the close-up: there the clasps alone tell which is which.
-const LEAD_N = 10;
+const LEAD_N = Journey.LANES;
 // The colours, --lead0 to --lead9 (style.css), in an order that sets unlike
 // ones side by side; no purple, which is ALERT2's. A burst takes the next one
 // not in use and keeps it as it ages.
@@ -1645,6 +1650,7 @@ function drawLeaders(zc, list, ms, under) {
   const byLi = {}; rows.forEach(r => { byLi[r.dataset.li] = r; r.style.removeProperty('--lc'); });
   const newest = ms.filter(m => byLi[m._li] && m._px).sort((p, q) => q.b.t - p.b.t).slice(0, LEAD_N);
   const cols = leadColours(newest.map(m => m.b)), CR = 7;       // CR: a clasp's radius
+  const lanes = !under && tracksOn(), tracks = [], sy = window.scrollY;
   S.leadDots = [];
   const defs = [], lines = [], ends = [], f = (v) => v.toFixed(1);
   newest.forEach((m, n) => {
@@ -1660,8 +1666,10 @@ function drawLeaders(zc, list, ms, under) {
       defs.push('<linearGradient id="lg' + n + '" gradientUnits="userSpaceOnUse" x1="' + f(xs) + '" y1="0" x2="' + f(xt) + '" y2="0" style="--c:' + c + '">'
         + '<stop offset="0" stop-opacity="1"/><stop offset="' + k(10) + '" stop-opacity=".9"/><stop offset="' + k(46) + '" class="mid"/>'
         + '<stop offset="' + kr(30) + '" class="mid"/><stop offset="' + kr(8) + '" stop-opacity=".95"/><stop offset="1" stop-opacity="1"/></linearGradient>');
-      lines.push('<path class="ln"' + at + ' stroke="url(#lg' + n + ')" d="M' + f(xs) + ' ' + f(y1) + ' H' + f(xe)
-        + ' C' + f(xe + 13) + ' ' + f(y1) + ' ' + f(xt - 11) + ' ' + f(y2) + ' ' + f(xt) + ' ' + f(y2) + '"/>');
+      const lx = lanes ? laneX(Z.right - B.left, cols[n]) : 0;
+      lines.push('<path class="ln"' + at + ' stroke="url(#lg' + n + ')" d="' + (lanes ? Journey.pathOf([[xs, y1], [lx, y1], [lx, y2], [xt, y2]], 5)
+        : 'M' + f(xs) + ' ' + f(y1) + ' H' + f(xe) + ' C' + f(xe + 13) + ' ' + f(y1) + ' ' + f(xt - 11) + ' ' + f(y2) + ' ' + f(xt) + ' ' + f(y2)) + '"/>');
+      if (lanes) tracks.push({ b: m.b, li: m._li, lane: cols[n], fate: m._f, hz: m.hz, y: y2 + B.top + sy });
     }
     // ")" round the dot, "(" round the row's own: each open towards what it holds.
     const c1 = 'M' + f(x1) + ' ' + f(y1 - CR) + ' A' + CR + ' ' + CR + ' 0 0 1 ' + f(x1) + ' ' + f(y1 + CR);
@@ -1670,6 +1678,7 @@ function drawLeaders(zc, list, ms, under) {
     S.leadDots.push([m._px[0], m._px[1], m._li]);
   });
   sv.innerHTML = '<defs>' + defs.join('') + '</defs>' + lines.join('') + ends.join('');
+  if (lanes) drawTracks(tracks, Z.right);
   lightLead(S.leadOn);
 }
 
@@ -1680,6 +1689,7 @@ function lightLead(li) {
   if (sv) sv.classList.toggle('lit', has);
   $$('#wfz-lead [data-li]').forEach(e => e.classList.toggle('on', e.dataset.li === S.leadOn));
   $$('#wfz-list .bl').forEach(e => e.classList.toggle('lead-on', has && e.dataset.li === S.leadOn));
+  lightTracks(has ? S.leadOn : null);
 }
 document.addEventListener('pointerover', (e) => {
   const t = e.target;
@@ -2338,16 +2348,41 @@ async function loadReadings() {
   try { const r = await api('/api/readings?limit=500'); S.readings = r.readings; S.bursts = r.bursts; renderReadings(); renderCharts(true); } catch (_) {}
 }
 
+// Each step of a burst's journey carries the counts as they stand, so the cards
+// move with it and not at the next status.
+function journeyNow(o) {
+  const n = o.now, s = S.status;
+  delete o.now;
+  if (!n || !s) return;
+  s.counts = Object.assign({}, s.counts); s.meganet = Object.assign({}, s.meganet);
+  for (const k of ['bursts', 'loose', 'undecoded', 'readings', 'alert', 'alert2']) s.counts[k] = n[k];
+  for (const k of ['queued', 'waitingForClock', 'accepted', 'duplicates', 'lastOkAt']) s.meganet[k] = n[k];
+  if (typeof renderGrid === 'function') renderGrid();
+}
+
 function connectEvents() {
   if (S.sse) S.sse.close();
   const es = new EventSource('/api/events');
   S.sse = es;
   es.addEventListener('reading', (e) => { S.readings.unshift(JSON.parse(e.data)); if (S.readings.length > 500) S.readings.length = 500; readingsPaced(true); renderCharts();
     if (typeof kindsPoke === 'function') kindsPoke(); });
-  es.addEventListener('burst', (e) => { S.bursts.unshift(JSON.parse(e.data)); if (S.bursts.length > 2000) S.bursts.length = 2000; renderCharts(); });
+  es.addEventListener('burst', (e) => {
+    const b = JSON.parse(e.data);
+    journeyNow(b);
+    S.bursts.unshift(b); if (S.bursts.length > 2000) S.bursts.length = 2000;
+    renderCharts(); journeyStep('heard', b);
+  });
   es.addEventListener('burst-outcome', (e) => {
     const o = JSON.parse(e.data), b = S.bursts.find(x => x.t === o.t && x.receiver === o.receiver);
-    if (b) { b.read = o.read; if (o.heard) b.heard = o.heard; renderCharts(); }
+    journeyNow(o);
+    if (b) { b.read = o.read; if (o.heard) b.heard = o.heard; if (o.send) b.send = o.send; renderCharts(); journeyStep('decoded', b); }
+  });
+  // Flood-Net has the readings of these bursts, or would not take them (0.46).
+  es.addEventListener('burst-sent', (e) => {
+    const o = JSON.parse(e.data);
+    journeyNow(o);
+    for (const x of o.bursts) { const b = S.bursts.find(y => y.t === x.t && y.key === x.key); if (b) { b.send = x.send; journeyStep('sent', b); } }
+    renderCharts();
   });
   // This stream's number: the live trace is asked for by it (wantsLive).
   es.addEventListener('hello', (e) => { S.liveId = JSON.parse(e.data).id; if (S.status) refresh(); });

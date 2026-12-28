@@ -19,7 +19,8 @@ const ext = (over) => Object.assign({ now: NOW, ago: (ms) => Math.round(ms / 100
 const cell = (s, x, k) => TopGrid.cells(s, ext(x)).find(c => c.k === k);
 
 test('fourteen cells, in the same places whatever the state', () => {
-  const names = ['Flood-Net', 'Waiting to send', 'Stored in Flood-Net', 'Readings heard', 'ALERT', 'ALERT2', 'Receivers',
+  // The first four are a burst's journey, one stage after the other.
+  const names = ['Heard', 'Decoded', 'Waiting to send', 'Stored in Flood-Net', 'Flood-Net', 'ALERT', 'ALERT2',
     'Version', 'This Pi', 'Temperature', 'Power', 'Clock', 'Location', 'Also'];
   assert.deepEqual(TopGrid.cells(status(), ext()).map(c => c.k), names);
   // An agent that has barely started: no counts, no temperature, no location.
@@ -42,6 +43,16 @@ test('Flood-Net: the state, the last post and the name it posts as in one cell',
   assert.equal(r.v, 'Retrying');
   assert.match(r.tip, /could not reach it/);
   assert.match(cell(status({ tokenRequest: { state: 'pending', code: 'AB12' } }), {}, 'Flood-Net').sub, /AB12/);
+});
+
+test('a burst\'s journey: heard, decoded, waiting and stored, each with its count', () => {
+  const s = status({ counts: { bursts: 40, loose: 2, undecoded: 3, readings: 51, alert: 30, alert2: 21 } });
+  assert.deepEqual(TopGrid.cells(s, ext()).filter(c => c.j).map(c => [c.k, c.j]), [['Heard', 1], ['Decoded', 2], ['Waiting to send', 3], ['Stored in Flood-Net', 4]]);
+  const h = cell(s, {}, 'Heard'), d = cell(s, {}, 'Decoded');
+  assert.deepEqual([h.v, h.sub, h.st], ['42', '2 of 2 receivers receiving', 'ok']);
+  assert.equal(cell(s, { receivers: [] }, 'Heard').st, 'warn');
+  assert.deepEqual([d.v, d.sub], ['51', '3 bursts did not decode']);
+  assert.equal(cell(status({ meganet: Object.assign(status().meganet, { duplicates: 7 }) }), {}, 'Stored in Flood-Net').sub, '7 more it already had');
 });
 
 test('Waiting to send: amber from 50, red from 500, and what waits for the clock', () => {
@@ -85,7 +96,7 @@ test('the Pi: temperature, power, disk, clock, location and anything else', () =
   assert.equal(a.st, 'warn');
   assert.equal(a.v, 'GPS time not used');
   assert.match(a.sub, /Hotspot Test · 2 on it/);
-  assert.equal(cell(status(), { receivers: [{ state: 'running' }, { state: 'unplugged' }] }, 'Receivers').sub, '1 not receiving');
+  assert.equal(cell(status(), { receivers: [{ state: 'running' }, { state: 'unplugged' }] }, 'Heard').sub, '1 of 2 receivers receiving');
 });
 
 test('stations by the hour: regular ones gone quiet first, in half the rows at most, then the busiest', () => {

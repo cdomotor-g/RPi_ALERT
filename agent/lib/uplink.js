@@ -47,12 +47,15 @@ class Uplink {
     this.file = path.join(opts.dataDir, 'queue.json');   // the queue before 0.9, read once and moved into the spool
     this.api = new MegaNet(() => this.cfg.get().meganet, this.log);
     const spool = (name) => new Spool({ dir: path.join(opts.dataDir, 'queue', name), log: this.log });
-    this.readings = spool('readings');       // { point, protocol, alert_id, value_raw, reading_ts, line?, freq_mhz?, rssi_dbm?, level_dbfs?, snr_db? }
+    this.readings = spool('readings');       // { point, protocol, alert_id, value_raw, reading_ts, line?, freq_mhz?, rssi_dbm?, level_dbfs?, snr_db?, burst? (kept here, never sent) }
     this.receptions = spool('receptions');   // { point, receiver, rx: {…} }
     this.pending = spool('pending');         // { kind: 'reading'|'reception', item, mono, boot }
     this.batch = BATCH; this.rxBatch = BATCH;
     this.roomAt = 0;
     this.points = new Map();       // point id → { report payload builder, lastReport, lastSig }
+    // Told of each batch that is done with: [{ burst: [t, key], ok }], for the
+    // readings that say which burst they came in (the dashboard's burst journey).
+    this.onSettled = null;
     this.st = {
       accepted: 0, duplicates: 0, rejected: 0, dropped: 0, posted: 0, reasons: [], lastOkAt: null, lastError: '',
       tokenRefused: false, label: '', rxSent: 0, rxRefused: 0, rxMissing: false, rxError: '', reportError: '', endpoint: null,
@@ -135,9 +138,10 @@ class Uplink {
 
   // ── in ──────────────────────────────────────────────────────────────────
 
-  // r: { point, protocol, alert_id, value_raw, ts|null, line, freq_mhz?, rssi_dbm?, level_dbfs?, snr_db? }
+  // r: { point, protocol, alert_id, value_raw, ts|null, line, freq_mhz?, rssi_dbm?, level_dbfs?, snr_db?,
+  //      burst? ([t, key] of the burst it came in: only for onSettled, MegaNet is not sent it) }
   addReading(r) {
-    const item = Object.assign({ point: r.point, protocol: r.protocol, alert_id: r.alert_id, value_raw: r.value_raw, reading_ts: r.ts, line: r.line || undefined }, heard(r));
+    const item = Object.assign({ point: r.point, protocol: r.protocol, alert_id: r.alert_id, value_raw: r.value_raw, reading_ts: r.ts, line: r.line || undefined, burst: r.burst || undefined }, heard(r));
     if (r.ts == null) { this.hold('reading', item); return; }
     this.readings.push(item);
     this.persistSoon();
@@ -245,6 +249,7 @@ class Uplink {
       this.st.reasons = this.st.reasons.slice(0, 6);
       if ((out.rejected || []).length) this.log.warn('MegaNet refused ' + out.rejected.length + ' of ' + batch.length + ': ' + this.st.reasons[0]);
       this.st.lastOkAt = Date.now(); this.st.lastError = ''; this.backoff = 0;
+      this.settled(batch, new Set((out.rejected || []).map(x => x.i)));
       this.persistSoon();
       if (this.readings.length) this.schedule(0);
     } else if (res.status === 401 || res.status === 403) {
@@ -254,6 +259,7 @@ class Uplink {
       this.readings.ack(picked);
       this.st.lastError = 'MegaNet refused a batch of ' + batch.length + ' as malformed (' + ((out && (out.message || out.hint)) || res.status) + ') — dropped.';
       this.log.error(this.st.lastError);
+      this.settled(batch, null);
       this.persistSoon();
       if (this.readings.length) this.schedule(FLUSH_MS);
     } else {
@@ -261,6 +267,15 @@ class Uplink {
       if (batch.length > BATCH_MIN) this.batch = Math.max(BATCH_MIN, batch.length >> 1);
       this.bump();
     }
+  }
+
+  // refused: the places in the batch MegaNet would not take, or null for all of it.
+  settled(batch, refused) {
+    if (!this.onSettled) return;
+    const list = [];
+    batch.forEach((r, i) => { if (Array.isArray(r.burst)) list.push({ burst: r.burst, ok: !!refused && !refused.has(i) }); });
+    if (!list.length) return;
+    try { this.onSettled(list); } catch (e) { this.log.warn('could not say which bursts are stored: ' + e.message); }
   }
 
   bump() {

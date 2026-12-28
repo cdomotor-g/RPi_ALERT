@@ -71,6 +71,7 @@ class Agent extends EventEmitter {
       setSystemTime: (ms) => system.priv('set-time', String(Math.floor(ms / 1000))).then(privOk),
       syncRtc: () => system.priv('rtc-sync').then(privOk) });
     this.uplink = new Uplink({ config: this.config, clock: this.clock, log: this.log.child('meganet'), dataDir: this.dataDir }).load();
+    this.uplink.onSettled = (list) => this.burstsSettled(list);
     // Asking MegaNet for a token instead of having one typed in (0048).
     this.tokenRequest = new TokenRequest({ config: this.config, api: this.uplink.api, dataDir: this.dataDir, log: this.log.child('token'),
       describe: () => this.tokenRequestPayload() }).load();
@@ -93,7 +94,9 @@ class Agent extends EventEmitter {
     this.heard = new Heard(this).load();
     this.recent = [];
     this.bursts = [];
-    this.counts = { readings: 0, alert: 0, alert2: 0, receptions: 0 };
+    // bursts: heard on air; loose: readings a radio handed over with no burst of
+    // its own; undecoded: bursts nothing came out of.
+    this.counts = { readings: 0, alert: 0, alert2: 0, receptions: 0, bursts: 0, loose: 0, undecoded: 0 };
     this.startedAt = Date.now();
     // For the checks a beta station runs on itself (lib/betacheck.js): when it
     // last decoded anything, and the dashboard's port and last page start.
@@ -222,7 +225,7 @@ class Agent extends EventEmitter {
       if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared, value: item.eng,
         logo: item.station && item.station.logo || null, owner: item.station && item.station.owner || null, kind: item.kind || null,
         protocol: item.protocol || null });
-    }
+    } else this.counts.loose++;
     // How it reached this Pi, so the close-up can name each channel's repeater.
     if (this.heard && this.heard.pathFor) {
       const p = this.heard.pathFor(item);
@@ -236,11 +239,34 @@ class Agent extends EventEmitter {
     this.audio.reading({ protocol: r.protocol, alert_id: r.alert_id, value_raw: r.value_raw, burstKey: r.burstKey, receiverKey: session.key }, session.kind === 'sdr');
     // A site survey's readings stay here unless it says otherwise (lib/survey.js).
     if (point && this.config.get().meganet.enabled && this.survey.sendReadings()) {
+      // How far the burst's readings have got: q waiting or sent, st stored, rf refused.
+      if (b) { b.send = b.send || { q: 0, st: 0, rf: 0 }; b.send.q++; }
       // With how it was heard — the frequency and the signal (MegaNet 0050), which
       // the Message Log shows beside the reading.
       this.uplink.addReading({ point: point.pointId, protocol: r.protocol, alert_id: r.alert_id, value_raw: r.value_raw, ts, line: r.line,
-        freq_mhz: item.freq_mhz, rssi_dbm: num(item.rssi_dbm), level_dbfs: num(item.level_dbfs), snr_db: item.snr_db });
+        freq_mhz: item.freq_mhz, rssi_dbm: num(item.rssi_dbm), level_dbfs: num(item.level_dbfs), snr_db: item.snr_db, burst: b ? [b.t, b.key] : undefined });
     }
+  }
+
+  // Flood-Net has taken (or refused) readings: mark the bursts they came in, and
+  // say so once for the lot. A burst from before a restart is no longer here.
+  burstsSettled(list) {
+    const id = (t, key) => t + '|' + key, by = new Map(this.bursts.map(b => [id(b.t, b.key), b])), hit = new Set();
+    for (const { burst, ok } of list) {
+      const b = by.get(id(burst[0], burst[1]));
+      if (!b || !b.send) continue;
+      if (ok) b.send.st++; else b.send.rf++;
+      hit.add(b);
+    }
+    if (hit.size) this.emit('burst-sent', { bursts: [...hit].map(b => ({ t: b.t, key: b.key, send: b.send })) });
+  }
+
+  // The four counts of a burst's journey, as they stand (sent with each step, so
+  // the page's cards move with it and not at the next status).
+  journey() {
+    const u = this.uplink, c = this.counts;
+    return { bursts: c.bursts, loose: c.loose, undecoded: c.undecoded, readings: c.readings, alert: c.alert, alert2: c.alert2,
+      queued: u.readings.length, waitingForClock: u.pending.length, accepted: u.st.accepted, duplicates: u.st.duplicates, lastOkAt: u.st.lastOkAt };
   }
 
   deviceReception(session, rx) {
@@ -273,6 +299,7 @@ class Agent extends EventEmitter {
       const b = Object.assign({ t: Date.now(), receiver: session.name(), key: session.key, kind: session.kind }, data);
       this.bursts.unshift(b);
       if (this.bursts.length > BURSTS) this.bursts.length = BURSTS;
+      this.counts.bursts++;
       this.emit('burst', b);
       return;
     }
@@ -297,7 +324,8 @@ class Agent extends EventEmitter {
     if (read.copied) read.copied = read.copied.map(said);
     if (read.a2copied) read.a2copied = read.a2copied.map(said);
     b.read = read;
-    this.emit('burst-outcome', { t: b.t, key: b.key, receiver, read, heard: b.heard || null });
+    if (!read.decoded && !read.shadows) this.counts.undecoded++;     // as lib/history.js counts them
+    this.emit('burst-outcome', { t: b.t, key: b.key, receiver, read, heard: b.heard || null, send: b.send || null });
   }
 
   // A repeater's copy of a reading already heard (not a reading again): the
