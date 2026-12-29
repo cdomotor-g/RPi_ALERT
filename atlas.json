@@ -382,7 +382,7 @@
     {
       "id": "setup-site",
       "name": "Set-up site and Imager repository",
-      "what": "The page that sets up a new base station and writes its rpi-alert.conf, and os_list.json for rpi-imager --repo, built from the latest release.",
+      "what": "The page that sets up a new base station and writes its rpi-alert.conf (site/card.js, which Flood-Net's Add a base station guide copies), and os_list.json for Raspberry Pi Imager, built from the latest release with the Pi models in site/imager-devices.json.",
       "component": "setup-site",
       "paths": [
         "site/",

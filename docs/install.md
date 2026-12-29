@@ -20,8 +20,9 @@ walks through the first two and writes the card's settings for you.
 
 ## Route 1 — Raspberry Pi Imager with the RPi ALERT repository
 
-Raspberry Pi Imager can show third-party operating systems from a repository file. Start
-it with RPi ALERT's:
+Raspberry Pi Imager can show third-party operating systems from a repository file. Flood-Net's
+**Base Stations** tab opens it on RPi ALERT's with one button (*Add a base station*, Imager 2.0.3 or
+newer), then writes the card's settings and shows the station come online. Or start it yourself:
 
 | | |
 |---|---|
@@ -38,8 +39,8 @@ it with RPi ALERT's:
    OS. Then give the card your SSH key on the set-up page (below), and you — or whoever comes
    after you — log in as `alert`, the same on every RPi ALERT, without that password at all
    ([access.md](access.md)).
-3. Write. When it finishes, **leave the card in** if you want to add its settings
-   (below), otherwise eject it.
+3. Write. To add its settings (below), take the card out and put it back in when it has
+   finished: Imager ejects the card, and its **bootfs** drive only shows again after that.
 
 ## Route 2 — download the image
 
