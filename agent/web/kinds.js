@@ -255,10 +255,11 @@
     const m = d.more || {}, pr = (k) => (d.protocols.find(p => p.label === k) || { n: 0 }).n, now = K.live && tally(), was = K.base;
     const n = { heard: heardIn(d), undecoded: d.failed || 0, readings: d.readings || 0, alert: pr('alert'), alert2: pr('alert2'),
       stored: m.stored || 0, had: m.had || 0, held: m.held || 0, refused: m.refused || 0 };
+    const span = K.what.startsWith('the stretch ') ? K.what.slice(12) : 'in ' + K.what;   // short: a card is narrow
     // Counts that went down are a restarted agent's: nothing to add until the next answer.
     if (now && was) for (const k of Object.keys(n)) n[k] += Math.max(0, now[k] - was[k]);
     return Object.assign(n, { twice: m.twice || 0, twice2: m.twice2 || 0, broken: m.broken || 0,
-      text: d.since ? 'since ' + when(d.since) : 'in ' + K.what, sentText: m.since || d.since ? 'since ' + when(m.since || d.since) : 'in ' + K.what });
+      text: d.since ? 'since ' + when(d.since) : span, sentText: m.since || d.since ? 'since ' + when(m.since || d.since) : span });
   };
 
   // Which bars went up between two counts of the same window, and by how much.
