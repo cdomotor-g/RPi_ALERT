@@ -90,7 +90,7 @@
     </div>
 
     <div class="duo-side">
-    <!-- This Pi: its health and the packets that came in, on one time axis. -->
+    <!-- This Pi: its health and the readings that came in, on one time axis. -->
     <div class="card pi-card" id="pi-card">
       <div class="card-head">
         <h2>This Pi <span class="dim small" id="pi-now"></span></h2>
@@ -101,12 +101,12 @@
           </div>
         </div>
       </div>
-      <canvas id="pi-c" class="chart pi-plot" aria-label="This Pi's temperature, load and memory, and the packets that came in"></canvas>
+      <canvas id="pi-c" class="chart pi-plot" aria-label="This Pi's temperature, load and memory, and the readings that came in"></canvas>
       <canvas id="pi-brush" class="chart pi-brush" aria-label="The last day: drag on it to pick a stretch"></canvas>
       <div class="dim small" id="pi-note"></div>
       <!-- Stations, by the hour (web/hours.js, drawn by web/board.js): always the last day. -->
       <div class="hrs" id="hrs" hidden>
-        <div class="hrs-h"><b>Stations, by the hour</b> <span class="dim small" id="hrs-sub"></span>
+        <div class="hrs-h"><b>Stations, by the hour</b> <span class="dim small" id="hrs-sub"></span><span class="dim small" id="hrs-names"></span>
           <span class="hrs-key dim small" id="hrs-key"></span></div>
         <div class="hrs-box" id="hrs-box" tabindex="0" aria-label="Readings heard from each station, each hour of the last day. Scroll for every station."><canvas id="hrs-c"></canvas><div id="hrs-len"></div></div>
       </div>
@@ -145,7 +145,7 @@
       <div class="table-wrap">
         <table class="board">
           <thead><tr><th></th><th>Station</th><th>Last reading</th>
-            <th class="num" title="Readings from it in the last 24 hours">Today</th>
+            <th class="num" title="Readings from it in the last 24 hours">24 h</th>
             <th title="Readings each hour across the last day, coloured by their signal">Last 24 h</th>
             <th class="num" title="How far its last reading rose over the noise floor">Signal</th>
             <th title="How it reached this Pi: straight, or through a repeater — worked out from the frequency and Flood-Net's list of repeaters">Came</th></tr></thead>
@@ -157,7 +157,7 @@
 
     <div class="pair-cards">
       <div class="card" id="paths-card">
-        <div class="card-head"><h2>How stations reach this Pi <span class="dim small">— today</span></h2></div>
+        <div class="card-head"><h2>How stations reach this Pi <span class="dim small">— the last 24 h</span></h2></div>
         <div id="paths"></div>
       </div>
       <div class="card" id="expected-card">

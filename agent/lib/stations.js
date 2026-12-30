@@ -2,11 +2,21 @@
 // MegaNet's station register, reduced to what a receiver needs: which station
 // an ALERT address belongs to, what that address reports, and where it is.
 //
-// Fetched from MegaNet's public stations.json (the same document the website
-// loads) once a day, and kept on disk so a base station with no internet still
-// names what it hears. Purely for display and for "where is this receiver":
-// MegaNet resolves addresses itself when readings arrive, so nothing here
-// changes what is stored.
+// Read from MegaNet's own database, by the public key every station already
+// has, and kept on disk so a base station with no internet still names what it
+// hears. About once an hour it asks only when the register last changed
+// (stations_doc_cache.built_at, a few bytes: the database rebuilds that row with
+// every edit to a station); the register itself (rpc/stations_doc, some 5 MB
+// before compression) comes down when that has moved, and once a day anyway.
+// The times are spread at random, so stations do not all call together, and a
+// failed try is made again sooner.
+//
+// The website's stations.json (meganet.stationsUrls) is a copy put there by
+// hand, days or weeks behind: it stands in only while the database cannot be
+// reached and no register from it is held, never in place of a newer one.
+//
+// Purely for display and for "where is this receiver": MegaNet resolves
+// addresses itself when readings arrive, so nothing here changes what is stored.
 //
 // ALERT addresses are unique only within a region — hundreds are carried by
 // more than one station — so a lookup returns every candidate, nearest first
@@ -17,12 +27,24 @@
 // settings page to offer a stick's channels from: which stations transmit on
 // each and which listen on it (a field station transmits on its repeater's
 // RX), what it is for, and how near.
+//
+// And the ALERT2 transmitters by name. An ALERT2 packet carries the ID of the
+// transmitter that sent it (and of each that relayed it), which is not an ALERT
+// address and never says whose the readings inside are: a transmitter relays
+// other stations' too. Named from the station that has the ID in the register
+// (`alert2_station_id`), or else from Flood-Net's ALERT2 time slot sheet
+// (tdma_slot, which anyone may read), which names transmitters no station card
+// has yet.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const owners = require('./owners');
 
-const REFRESH_MS = 24 * 60 * 60 * 1000;
+const MIN = 60 * 1000;
+const REFRESH_MS = 24 * 60 * MIN;       // the whole register, changed or not
+const CHECK_MS = 60 * MIN;              // "has it changed?"
+const RETRY_MS = 5 * MIN;               // after a failure, doubling up to CHECK_MS
+const COPY_OVER_MS = 30 * 24 * 60 * MIN; // the database unreachable this long: the website's copy may be the newer
 const NEAR_KM = 150;         // "near" a receiver, for the frequencies it is offered: a long VHF path
 
 function kindOf(type) {
@@ -41,7 +63,7 @@ function km(aLat, aLon, bLat, bLon) {
 }
 
 // The index's shape: an older one is fetched again at once.
-const INDEX_V = 3;
+const INDEX_V = 4;
 
 // Where Flood-Net keeps the SLS extract beside a stations.json URL.
 function slsUrlFor(url) {
@@ -49,7 +71,7 @@ function slsUrlFor(url) {
 }
 
 // stations.json → { v, byAid: { aid: [[stationIndex, kind], …] }, stations: [{ id, name, number, lat, lon, owner?, logo? }],
-//   freqs: [[hz, [tx stationIndex…], [rx stationIndex…], [label…]]] }
+//   freqs: [[hz, [tx stationIndex…], [rx stationIndex…], [label…]]], a2: { alert2Id: stationIndex } }
 // `sls` is { bureauKey: owner } from the SLS (owners.slsOwners): who owns a
 // station, as Flood-Net's station card says it, and the file of that owner's
 // logo when Flood-Net has one.
@@ -57,6 +79,7 @@ function buildIndex(doc, sls) {
   const list = Array.isArray(doc && doc.stations) ? doc.stations : [];
   const stations = [];
   const byAid = {};
+  const a2 = {};
   const freqs = new Map();
   const use = (mhz, side, idx, label) => {
     const hz = Math.round(Number(mhz) * 1e6);
@@ -80,6 +103,7 @@ function buildIndex(doc, sls) {
     const own = owners.ownerOf(st, sls || null);
     if (own) { row.owner = own.owner; if (own.logo) row.logo = own.logo; }
     stations.push(row);
+    if (Number.isInteger(st.alert2_station_id) && st.alert2_station_id > 0 && a2[st.alert2_station_id] == null) a2[st.alert2_station_id] = idx;
     for (const [aid, k] of kinds) (byAid[aid] = byAid[aid] || []).push([idx, k]);
     const pairs = (st.repeater ? [st.repeater] : []).concat(Array.isArray(st.frequencies) ? st.frequencies : []);
     for (const p of pairs) {
@@ -91,7 +115,19 @@ function buildIndex(doc, sls) {
     }
   });
   const fl = [...freqs].sort((a, b) => a[0] - b[0]).map(([hz, f]) => [hz, [...f.tx], [...f.rx], [...f.labels]]);
-  return { v: INDEX_V, byAid, stations, freqs: fl, builtAt: new Date().toISOString(), count: stations.length };
+  return { v: INDEX_V, byAid, stations, freqs: fl, a2, builtAt: new Date().toISOString(), count: stations.length };
+}
+
+// The slot sheet's rows → { alert2Id: [name, stationId | null] }: a transmitter
+// has a row for each of its slots, and is named by the first that has a name.
+function slotNames(rows) {
+  const out = {};
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const id = r && Number(r.alert2_id), name = r && typeof r.site === 'string' ? r.site.trim().slice(0, 60) : '';
+    if (!Number.isInteger(id) || id <= 0 || !name || (out[id] && (out[id][1] || !r.station_id))) continue;
+    out[id] = [name, r.station_id != null ? String(r.station_id) : null];
+  }
+  return out;
 }
 
 class Stations {
@@ -99,11 +135,19 @@ class Stations {
     this.file = path.join(opts.dataDir, 'stations-index.json');
     this.slsFile = path.join(opts.dataDir, 'sls-owners.json');
     this.log = opts.log;
+    this.a2File = path.join(opts.dataDir, 'alert2-names.json');
     this.getUrls = opts.getUrls;
+    this.getMeganet = opts.getMeganet || (() => null);   // where the slot sheet is asked for: { endpoints, apikey, schema }
+    this.slots = {};
     this.index = null;
     this.fetchedAt = 0;
     this.error = '';
     this.timer = null;
+    this.checkedAt = 0;    // when the database last answered, changed or not
+    this.fails = 0;
+    this.warnedAt = 0;
+    this.running = null;
+    this.random = opts.random || Math.random;
   }
 
   load() {
@@ -112,61 +156,159 @@ class Stations {
       // An index from before it held the frequencies is used, and fetched again at once.
       if (j && j.byAid && Array.isArray(j.stations)) { this.index = j; this.fetchedAt = j.v === INDEX_V ? Date.parse(j.builtAt) || 0 : 0; }
     } catch (_) {}
+    this.loadSlots();
     return this;
+  }
+
+  loadSlots() {
+    try { this.slots = JSON.parse(fs.readFileSync(this.a2File, 'utf8')).names || {}; } catch (_) {}
   }
 
   start() {
-    const due = Math.max(5000, REFRESH_MS - (Date.now() - this.fetchedAt));
-    this.timer = setTimeout(() => this.refresh(), this.index ? due : 5000);
-    this.timer.unref?.();
+    this.later(this.index && this.fetchedAt ? (20 + 100 * this.random()) * 1000 : 5000);
     return this;
   }
-  stop() { clearTimeout(this.timer); }
+  stop() { this.stopped = true; clearTimeout(this.timer); }
 
-  async refresh() {
+  later(ms) {
     clearTimeout(this.timer);
-    for (const url of this.getUrls()) {
-      try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(60000), headers: { Accept: 'application/json' } });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const doc = await res.json();
-        const idx = buildIndex(doc, await this.slsOwners(url));
-        if (!idx.count) throw new Error('no stations in it');
-        this.index = idx; this.fetchedAt = Date.now(); this.error = '';
-        fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        fs.writeFileSync(this.file + '.tmp', JSON.stringify(idx));
-        fs.renameSync(this.file + '.tmp', this.file);
-        this.log.info('station register: ' + idx.count + ' stations from ' + url);
-        break;
-      } catch (e) {
-        this.error = url + ': ' + e.message;
-      }
-    }
-    if (this.error && Date.now() - this.fetchedAt > REFRESH_MS) this.log.warn('could not refresh the station register (' + this.error + ')');
-    this.timer = setTimeout(() => this.refresh(), this.error && !this.index ? 10 * 60 * 1000 : REFRESH_MS);
+    if (this.stopped) return;
+    this.timer = setTimeout(() => this.refresh(), ms);
     this.timer.unref?.();
   }
 
-  // Who owns which station, from the SLS beside the register: fetched with it,
-  // kept on disk so a failed fetch keeps the last good answer, {} with neither.
-  async slsOwners(url) {
-    const u = slsUrlFor(url);
-    if (u) {
-      try {
-        const res = await fetch(u, { signal: AbortSignal.timeout(60000), headers: { Accept: 'application/json' } });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const map = owners.slsOwners(await res.json());
-        if (Object.keys(map).length) {
-          fs.mkdirSync(path.dirname(this.slsFile), { recursive: true });
-          fs.writeFileSync(this.slsFile + '.tmp', JSON.stringify({ fetchedAt: new Date().toISOString(), url: u, owners: map }));
-          fs.renameSync(this.slsFile + '.tmp', this.slsFile);
-          return map;
-        }
-      } catch (e) {
-        this.log.warn('could not fetch who owns the stations (' + u + ': ' + e.message + '); using the last copy');
-      }
+  // One look: at the database, else at the website's copy where that is allowed.
+  // `whole`: asked for by hand, so the register comes down whether or not it changed.
+  refresh(whole) {
+    if (!this.running) this.running = this.look(whole === true).finally(() => { this.running = null; });
+    return this.running;
+  }
+
+  async look(whole) {
+    const urls = this.getUrls() || [];
+    if (!urls.length) return this.later(CHECK_MS);       // no addresses at all: the register is not fetched
+    const live = await this.fromDatabase(urls, whole);
+    if (live) this.fails = 0; else this.fails++;
+    const old = Date.now() - this.fetchedAt;
+    if (!live && (whole || old >= REFRESH_MS) && !(this.index && this.index.live && old < COPY_OVER_MS)) await this.fromCopy(urls);
+    if (this.error && Date.now() - this.fetchedAt > REFRESH_MS && Date.now() - this.warnedAt > REFRESH_MS) {
+      this.warnedAt = Date.now();
+      this.log.warn('could not refresh the station register (' + this.error + ')');
     }
-    try { return JSON.parse(fs.readFileSync(this.slsFile, 'utf8')).owners || {}; } catch (_) { return {}; }
+    this.later(this.nextMs(live));
+  }
+
+  // When to look next: about an hour, give or take a sixth, or sooner after a failure.
+  nextMs(ok) {
+    const most = this.index ? CHECK_MS : 2 * RETRY_MS;
+    return Math.round((ok ? CHECK_MS : Math.min(most, RETRY_MS * 2 ** Math.min(6, this.fails - 1))) * (5 / 6 + this.random() / 3));
+  }
+
+  async getJson(url, headers, ms) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(ms), headers: Object.assign({ Accept: 'application/json' }, headers) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
+  keep(idx, from) {
+    if (!idx.count) throw new Error('no stations in it');
+    this.index = idx; this.fetchedAt = Date.now(); this.error = '';
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    fs.writeFileSync(this.file + '.tmp', JSON.stringify(idx));
+    fs.renameSync(this.file + '.tmp', this.file);
+    this.log.info('station register: ' + idx.count + ' stations from ' + from);
+  }
+
+  // The database's own register → true when it answered: the same as held, or taken.
+  async fromDatabase(urls, whole) {
+    const m = this.getMeganet();
+    if (!m || !m.apikey) return false;
+    const headers = { apikey: m.apikey, 'Accept-Profile': m.schema || 'meganet' };
+    for (const e of m.endpoints || []) {
+      const ep = String(e).replace(/\/+$/, '');
+      try {
+        // Asked for first: an edit landing between the two reads is then fetched again, never missed.
+        const row = (await this.getJson(ep + '/stations_doc_cache?select=built_at&limit=1', headers, 30000))[0];
+        const live = row && typeof row.built_at === 'string' ? row.built_at : '';
+        if (!live) throw new Error('it does not say when the register changed');
+        await this.fetchSlots();
+        if (whole || !(this.index && this.index.live === live && Date.now() - this.fetchedAt < REFRESH_MS)) {
+          const idx = buildIndex(await this.getJson(ep + '/rpc/stations_doc', headers, 180000), await this.slsOwners(urls));
+          idx.live = live;
+          this.keep(idx, 'the database, changed ' + live);
+        }
+        this.checkedAt = Date.now(); this.error = '';
+        return true;
+      } catch (err) { this.error = ep + ': ' + err.message; }
+    }
+    return false;
+  }
+
+  // The website's copy, for a station that has nothing newer.
+  async fromCopy(urls) {
+    for (const url of urls) {
+      try {
+        const idx = buildIndex(await this.getJson(url, null, 60000), await this.slsOwners(urls));
+        await this.fetchSlots();
+        return this.keep(idx, url);
+      } catch (e) { this.error = url + ': ' + e.message; }
+    }
+  }
+
+  // The ALERT2 time slot sheet, read at every look; a failed one keeps the last good one.
+  async fetchSlots() {
+    const m = this.getMeganet();
+    if (!m || !m.apikey) return;
+    for (const ep of m.endpoints || []) {
+      try {
+        const res = await fetch(String(ep).replace(/\/+$/, '') + '/tdma_slot?select=alert2_id,site,station_id&order=alert2_id,slot_s&limit=5000',
+          { signal: AbortSignal.timeout(30000), headers: { apikey: m.apikey, 'Accept-Profile': m.schema || 'meganet', Accept: 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const names = slotNames(await res.json());
+        if (!Object.keys(names).length || JSON.stringify(names) === JSON.stringify(this.slots)) return;
+        this.slots = names;
+        fs.mkdirSync(path.dirname(this.a2File), { recursive: true });
+        fs.writeFileSync(this.a2File + '.tmp', JSON.stringify({ fetchedAt: new Date().toISOString(), names }));
+        fs.renameSync(this.a2File + '.tmp', this.a2File);
+        return;
+      } catch (e) { this.log.debug?.('could not fetch the ALERT2 slot sheet (' + ep + ': ' + e.message + ')'); }
+    }
+  }
+
+  // An ALERT2 transmitter by its ID → { id, name, station (its id in the
+  // register) | null }, or null when nothing on record names it.
+  alert2(id) {
+    const st = this.index && this.index.a2 && this.index.stations[this.index.a2[id]];
+    if (st) return { id: Number(id), name: st.name, station: st.id };
+    const s = this.slots[id];
+    if (!s) return null;
+    const own = s[1] != null ? this.byId(s[1]) : null;
+    return { id: Number(id), name: own ? own.name : s[0], station: own ? own.id : null };
+  }
+  // …as a few words: its name, or its number when it has none on record.
+  alert2Name(id) { const t = this.alert2(id); return t ? t.name : 'ID ' + id; }
+
+  // Who owns which station, from the SLS beside the website's stations.json:
+  // fetched once a day with the register, kept on disk so a failed fetch keeps
+  // the last good answer, {} with neither.
+  async slsOwners(urls) {
+    let held = null;
+    try { held = JSON.parse(fs.readFileSync(this.slsFile, 'utf8')); } catch (_) {}
+    const from = urls.map(slsUrlFor).filter(Boolean);
+    if (held && held.owners && from.includes(held.url) && Date.now() - Date.parse(held.fetchedAt) < REFRESH_MS / 2) return held.owners;
+    let why = '';
+    for (const u of from) {
+      try {
+        const map = owners.slsOwners(await this.getJson(u, null, 60000));
+        if (!Object.keys(map).length) throw new Error('no owners in it');
+        fs.mkdirSync(path.dirname(this.slsFile), { recursive: true });
+        fs.writeFileSync(this.slsFile + '.tmp', JSON.stringify({ fetchedAt: new Date().toISOString(), url: u, owners: map }));
+        fs.renameSync(this.slsFile + '.tmp', this.slsFile);
+        return map;
+      } catch (e) { why = u + ': ' + e.message; }
+    }
+    if (why) this.log.warn('could not fetch who owns the stations (' + why + '); using the last copy');
+    return (held && held.owners) || {};
   }
 
   // Every station carrying this address, nearest first when `near` is given.
@@ -213,7 +355,13 @@ class Stations {
     return out.sort((a, b) => (here ? (b.near - a.near) || ((a.km ?? 1e9) - (b.km ?? 1e9)) : 0) || (b.tx + b.rx) - (a.tx + a.rx) || a.freqHz - b.freqHz);
   }
 
-  status() { return { count: this.index ? this.index.count : 0, builtAt: this.index ? this.index.builtAt : null, error: this.error || null }; }
+  // `live` is when the database's register last changed (null: the website's
+  // copy is in use), `checkedAt` when the database last said so.
+  status() {
+    const iso = t => t ? new Date(t).toISOString() : null;
+    return { count: this.index ? this.index.count : 0, builtAt: this.index ? this.index.builtAt : null,
+      live: this.index ? this.index.live || null : null, checkedAt: iso(this.checkedAt), error: this.error || null };
+  }
 }
 
-module.exports = { Stations, buildIndex, kindOf, km, NEAR_KM, slsUrlFor };
+module.exports = { slotNames, Stations, buildIndex, kindOf, km, NEAR_KM, slsUrlFor };

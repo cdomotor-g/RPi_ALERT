@@ -26,6 +26,13 @@ const QUIET_MIN_MS = 2 * HOUR;       // never "quiet" sooner than this
 const QUIET_TIMES = 3;               // …nor before three of its usual gaps
 const FREQ_TOL_HZ = 3000;
 const MINUTE = 60 * 1000;
+// What else is counted a minute at a time, for a day: readings that came with
+// no burst (a serial receiver's), and those heard on a second channel as well
+// (ALERT, ALERT2); bursts that only repeated what was heard before, and how
+// many readings those copies held; bursts whose ALERT2 packet was broken; and
+// what Flood-Net did with what it was sent.
+const TALLY = ['loose', 'twice', 'twice2', 'rep', 'rep2', 'rpn', 'rpn2', 'broken', 'stored', 'had', 'held', 'refused'];
+const TALLY_KEEP_MS = 25 * HOUR;
 const RECENT_MS = 31 * MINUTE;        // the minute counts behind the 30 min view of the kinds card
 
 const hourOf = (t) => Math.floor(t / HOUR) * HOUR;
@@ -61,7 +68,7 @@ function pathOf(index, si, freqMhz, near) {
 function pathLabel(p) {
   if (p.how === 'direct') return 'direct';
   if (p.how === 'unknown') return 'unknown';
-  if (p.how === 'alert2') return 'alert2:' + p.via.join('>');
+  if (p.how === 'alert2') return 'alert2:' + (p.ids || p.via).join('>');
   return p.how + ':' + p.via[0] + (p.guess ? '?' : '');
 }
 
@@ -75,14 +82,18 @@ class Heard {
     this.map = new Map();     // key → station record (below)
     // For the kinds card: the last half hour a minute at a time, each minute's
     // readings counted by what they were ([t, Map(group|label → n)], and the
-    // ALERT2 ones of each again under '2' + the same key), and the
-    // repeats (copies) of the last day a minute at a time ([t, n]).
+    // ALERT2 ones of each again under '2' + the same key). And what else the
+    // last day held, a minute at a time (mins, [t, { key: n }]; TALLY below).
     this.recent = [];
-    this.copyMins = [];
+    this.recentSince = this.now();
+    this.mins = [];
+    this.minsSince = this.now();
     this.kindsCache = null;
     this.timers = [];
     this.onReading = (r) => this.add(r);
     this.onCopy = (c) => this.copy(c);
+    this.onOutcome = (o) => this.outcome(o);
+    this.onSent = (n) => this.sent(n);
   }
 
   load() {
@@ -94,7 +105,15 @@ class Heard {
         rec.hours = (rec.hours || []).filter(h => Array.isArray(h) && h[0] >= hourOf(since));
         this.map.set(rec.key, rec);
       }
-      if (Array.isArray(j.copyMins)) this.copyMins = j.copyMins.filter(c => Array.isArray(c) && c[0] >= this.now() - DAY);
+      // So a restart does not empty the 30 min view while the bursts beside it stay.
+      if (Array.isArray(j.recent) && Number.isFinite(j.recentSince)) {
+        this.recent = j.recent.filter(r => Array.isArray(r) && r[0] >= this.now() - RECENT_MS && r[1]).map(([t, o]) => [t, new Map(Object.entries(o))]);
+        this.recentSince = j.recentSince;
+      }
+      if (Array.isArray(j.mins) && Number.isFinite(j.minsSince)) {
+        this.mins = j.mins.filter(m => Array.isArray(m) && m[0] >= this.now() - TALLY_KEEP_MS && m[1]);
+        this.minsSince = j.minsSince;
+      }
     } catch (_) {}
     return this;
   }
@@ -102,6 +121,8 @@ class Heard {
   start() {
     this.agent.on('reading', this.onReading);
     this.agent.on('copy', this.onCopy);
+    this.agent.on('burst-outcome', this.onOutcome);
+    this.agent.on('sent', this.onSent);
     this.timers.push(setInterval(() => this.save(), SAVE_EVERY_MS));
     return this;
   }
@@ -111,6 +132,8 @@ class Heard {
     this.timers = [];
     this.agent.off('reading', this.onReading);
     this.agent.off('copy', this.onCopy);
+    this.agent.off('burst-outcome', this.onOutcome);
+    this.agent.off('sent', this.onSent);
     this.save();
   }
 
@@ -118,7 +141,8 @@ class Heard {
     this.trim();
     try {
       const tmp = this.file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: this.now(), stations: [...this.map.values()], copyMins: this.copyMins }));
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, savedAt: this.now(), stations: [...this.map.values()],
+        recentSince: this.recentSince, recent: this.recent.map(([t, m]) => [t, Object.fromEntries(m)]), minsSince: this.minsSince, mins: this.mins }));
       fs.renameSync(tmp, this.file);
     } catch (e) { if (this.log) this.log.warn('could not save the stations heard: ' + e.message); }
   }
@@ -148,11 +172,20 @@ class Heard {
     return i == null ? -1 : i;
   }
 
-  // How one reading reached this Pi: its ALERT2 path where it carries one,
-  // otherwise worked out from the frequency it was heard on (pathOf).
+  // How one reading reached this Pi: for ALERT2, the transmitters it came
+  // through (the path it carries, or with none the one that sent it), by name
+  // where one is on record; otherwise worked out from the frequency (pathOf).
   pathFor(r) {
-    if (Array.isArray(r.path) && r.path.length) return { how: 'alert2', via: r.path.map(String) };
+    const ids = Array.isArray(r.path) && r.path.length ? r.path : r.a2 != null ? [r.a2] : null;
+    if (ids) return this.named({ how: 'alert2', via: ids.map(String) });
     return pathOf(this.index(), this.placeOf(r.station ? r.station.id : null), Number(r.freq_mhz), this.near());
+  }
+
+  // An ALERT2 path of transmitter IDs → the same with their names, and the IDs beside.
+  named(p) {
+    const s = this.agent.stations;
+    if (p.how !== 'alert2') return p;
+    return Object.assign({}, p, { ids: p.via, via: p.via.map(id => (s && s.alert2Name ? s.alert2Name(id) : id)) });
   }
 
   static keyOf(r) { return r.station && r.station.id != null ? 'st:' + r.station.id : 'aid:' + r.alert_id; }
@@ -196,6 +229,8 @@ class Heard {
       if (Number.isFinite(f)) a2.freqs[f.toFixed(4)] = (a2.freqs[f.toFixed(4)] || 0) + 1;
       a2.paths[label] = (a2.paths[label] || 0) + 1;
     }
+    if (r.burstT == null) this.count('loose');
+    if (r.again) this.count(pr === 'alert2' ? 'twice2' : 'twice');
     this.tally(t, rec, r.protocol, Number.isFinite(f) ? f : null, label, r.kind);
     // This hour's count and signal, and how many of them were ALERT2 (0.45; an
     // hour begun by an older release has no such count, and is shared out).
@@ -220,9 +255,40 @@ class Heard {
     const key = cands[0] ? 'st:' + cands[0].id : 'aid:' + c.alert_id;
     const rec = this.map.get(key);
     if (rec) rec.copies++;
-    const m0 = minuteOf(this.now()), lastC = this.copyMins[this.copyMins.length - 1];
-    if (lastC && lastC[0] === m0) lastC[1]++; else this.copyMins.push([m0, 1]);
-    while (this.copyMins.length && this.copyMins[0][0] < m0 - DAY) this.copyMins.shift();
+  }
+
+  // Into this minute's tallies (TALLY).
+  count(key, n) {
+    if (!(n == null || n > 0)) return;
+    this.kindsVer = (this.kindsVer || 0) + 1;
+    const m0 = minuteOf(this.now());
+    let last = this.mins[this.mins.length - 1];
+    if (!last || last[0] !== m0) { last = [m0, {}]; this.mins.push(last); }
+    while (this.mins.length && this.mins[0][0] < m0 - TALLY_KEEP_MS) this.mins.shift();
+    last[1][key] = (last[1][key] || 0) + (n == null ? 1 : n);
+  }
+
+  // What a burst came to: whether all it brought was heard before, and
+  // whether an ALERT2 packet in it was too broken to read.
+  outcome(o) {
+    const r = o && o.read;
+    if (!r) return;
+    const again = (r.copies || 0) + (r.a2repeats || 0);
+    this.count('rpn', r.copies || 0); this.count('rpn2', r.a2repeats || 0);
+    if (again && !r.readings) this.count(r.copies ? 'rep' : 'rep2');
+    if (r.broken && !r.decoded) this.count('broken');
+  }
+
+  // What became of a batch sent to Flood-Net.
+  sent(n) { for (const k of ['stored', 'had', 'held', 'refused']) this.count(k, (n && n[k]) || 0); }
+
+  // The tallies from t0 up to t1 → { key: n } for every TALLY key, and since
+  // when they were kept where that is later than t0 (an older release kept none).
+  tallies(t0, t1) {
+    const out = Object.fromEntries(TALLY.map(k => [k, 0]));
+    for (const [m0, o] of this.mins) if (m0 + MINUTE > t0 && m0 <= t1) for (const k of TALLY) out[k] += o[k] || 0;
+    out.since = this.minsSince > t0 + MINUTE ? this.minsSince : null;
+    return out;
   }
 
   // The owner, and the file of their logo, for a station in the register.
@@ -258,12 +324,13 @@ class Heard {
     return this.lc.hz;
   }
 
-  // The readings heard between t0 and t1 counted by owner, protocol, type,
+  // Heard between t0 and t1, the readings counted by owner, protocol, type,
   // frequency and the way they came, for the kinds card; and the bursts that
   // were repeats or decoded nothing. From the minute counts when the stretch is
   // within the last half hour, otherwise from each station's hours (a whole
   // hour at a time, and its frequencies and paths shared out as its week's
-  // were). Every group adds up to the same number of readings, and each count
+  // were). Everything in the answer covers the one stretch, start to end: whole
+  // hours for the second, and never from before the counting began. Every group adds up to the same number of readings, and each count
   // carries how many of them were ALERT2 (n2), which add up the same way.
   kinds(t0, t1) {
     const now = this.now();
@@ -275,6 +342,10 @@ class Heard {
     if (this.kindsCache && this.kindsCache.key === cacheKey && now - this.kindsCache.at < 15000) return this.kindsCache.out;
     const by = new Map(), add = (k, n) => { if (n > 0) by.set(k, (by.get(k) || 0) + n); };
     const minutes = t0 >= now - RECENT_MS;
+    // The whole hour nearest the stretch's start, so bursts and readings start together.
+    if (!minutes) t0 = t1 >= now - MINUTE ? Math.round(t0 / HOUR) * HOUR : hourOf(t0);
+    const start = minutes && this.recentSince > t0 + MINUTE ? minuteOf(this.recentSince) : t0;
+    const end = minutes ? t1 : Math.min(now, hourOf(t1) + HOUR - 1);
     let readings = 0, guessed = 0;
     if (minutes) {
       for (const [m0, mp] of this.recent) {
@@ -312,16 +383,16 @@ class Heard {
     const group = (g) => [...by].filter(([k]) => k.startsWith(g + '|')).map(([k, n]) => [k.slice(2), n, by.get('2' + k) || 0]).sort((a, b) => b[1] - a[1]);
     // Repeats from the copies counted a minute at a time; bursts that decoded
     // nothing, and every burst, from the receivers' history (lib/history.js).
-    let copies = 0, failed = 0, bursts = 0;
-    for (const [m0, n] of this.copyMins) if (m0 + MINUTE > t0 && m0 <= t1) copies += n;
+    let failed = 0, bursts = 0;
+    const more = this.tallies(start, end);
     const hist = this.agent.history && this.agent.history.rx;
-    if (hist) for (const r of hist.values()) for (const row of r.rows) if (row[0] + MINUTE > t0 && row[0] <= t1) { bursts += row[1] || 0; failed += row[6] || 0; }
+    if (hist) for (const r of hist.values()) for (const row of r.rows) if (row[0] + MINUTE > start && row[0] <= end) { bursts += row[1] || 0; failed += row[6] || 0; }
     const owners = group('o').map(([k, n, n2]) => { const [owner, logo] = k.split('|'); return { label: owner || null, logo: logo || null, n, n2 }; });
-    const paths = group('w').map(([k, n, n2]) => Object.assign(parseLabel(k), { n, n2 }));
-    const out = { now, t0, t1, from: minutes ? 'minutes' : 'hours', since: minutes && this.recent.length ? this.recent[0][0] : null,
+    const paths = group('w').map(([k, n, n2]) => Object.assign(this.named(parseLabel(k)), { n, n2 }));
+    const out = { now, t0, t1, start, end, from: minutes ? 'minutes' : 'hours', since: start > t0 ? start : null,
       readings, bursts, owners, protocols: group('p').map(([k, n]) => ({ label: k, n })), types: group('t').map(([k, n, n2]) => ({ label: k, n, n2 })),
       freqs: group('f').map(([k, n, n2]) => ({ label: k || null, n, n2 })).sort((a, b) => String(a.label).localeCompare(String(b.label))), paths,
-      copies, failed, guessed };   // guessed: readings whose split by protocol is from hours that did not count it
+      copies: more.rep + more.rep2, copies2: more.rep2, failed, more, guessed };   // guessed: readings whose split by protocol is from hours that did not count it
     this.kindsCache = { key: cacheKey, at: now, out };
     return out;
   }
@@ -351,7 +422,7 @@ class Heard {
       const day = rec.hours.filter(h => h[0] >= hourOf(dayAgo)).reduce((a, h) => a + h[1], 0);
       const week = rec.hours.reduce((a, h) => a + h[1], 0);
       const q = Heard.quiet(rec, now);
-      const paths = Object.entries(rec.paths).sort((a, b) => b[1] - a[1]).map(([label, n]) => Object.assign(parseLabel(label), { n }));
+      const paths = Object.entries(rec.paths).sort((a, b) => b[1] - a[1]).map(([label, n]) => Object.assign(this.named(parseLabel(label)), { n }));
       out.push({ key: rec.key, id: rec.id, name: rec.name, aids: rec.aids.slice(0, 6), kind: rec.lastKind || rec.kinds[0] || null, km: rec.km,
         protocol: rec.protocol || null, first: rec.first, last: rec.last, day, week, lastEng: rec.lastEng, lastSnr: rec.lastSnr, spark,
         quiet: q.quiet, gapMs: q.gapMs != null ? Math.round(q.gapMs) : null, paths: paths.slice(0, 4), copies: rec.copies, shared: rec.shared,

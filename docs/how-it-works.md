@@ -161,8 +161,12 @@ longer than the burst gate's 3 s is cut off and not read.
    since boot, no GPS), the reading is **held** with a CLOCK_MONOTONIC stamp and this boot's id,
    and timed when the clock is trusted: `now − (monotonic now − monotonic then)`. One held across a
    reboot that never saw a good clock cannot be placed and is dropped (counted, logged).
-3. **Named** from MegaNet's register (`stations.json`, refreshed daily, cached): the station(s)
-   carrying that address, nearest first when the Pi's location is known.
+3. **Named** from MegaNet's register, read from its database and cached: asked about once an hour
+   whether it has changed, taken whole when it has and at least once a day, with the website's
+   `stations.json` standing in where the database has not been reached. The station(s) carrying
+   that address, nearest first when the Pi's location is known. An ALERT2 transmitter goes by its
+   own ID: the station with that `alert2_station_id`, else the name on the ALERT2 time slot sheet,
+   else the number.
 4. **Shown** (dashboard, SSE), **played** (live audio or a re-synthesised burst), **queued**.
 5. **Sent**: every 5 s (sooner when 500 wait), one receiver and protocol per batch, ≤ 1,000:
    ```json

@@ -264,6 +264,7 @@ class SdrChannel {
       this.agent.deviceReception(this, { protocol: 'alert', alert_id: null, ok: false, fault: 'undecoded', level_dbfs: level, ts,
         detail: { fmt, burst_ms: m.burst.ms, nf_dbfs: nf, freq_mhz: freq } });
     }
+    const a2Good = a2 ? m.alert2.frames.filter(f => f.ok).length : 0;
     // What the burst came to, on the burst itself (the web page's burst
     // tables): a repeat of a reading already heard is decoded, not "nothing".
     // With where its carrier was (Hz off the channel: the close-up puts its dot
@@ -272,7 +273,11 @@ class SdrChannel {
     const a2Hz = m.alert2 && Number.isFinite(m.alert2.cfoHz) && a2 ? m.alert2.cfoHz : null;
     const offHz = cfoHz != null ? cfoHz : a2Hz;
     if (m.burst) this.agent.burstOutcome(this, Object.assign({ readings: m.readings.length, copies: (m.copies || []).length, shadows: (m.shadows || []).length,
-      alert2: a2 || 0, decoded: !!(m.all || m.readings.length || (m.copies || []).length || a2) },
+      alert2: a2 || 0, decoded: !!(m.all || m.readings.length || (m.copies || []).length || a2Good) },
+      // Frames heard but broken (no reading could be got from them), and how
+      // many readings came again by another path.
+      a2 > a2Good ? { broken: a2 - a2Good } : {}, m.a2Repeats ? { a2repeats: m.a2Repeats } : {},
+      (m.a2From || []).length ? { a2from: m.a2From } : {},
       offHz != null ? { cfoHz: Math.round(offHz) } : c && !c.steady ? { cfoSplit: [c.head, c.tail] } : {},
       (m.copies || []).length ? { copied: m.copies.slice(0, 4).map(r => ({ aid: String(r.sensorId), raw: r.value })) } : {},
       (m.alert2Copies || []).length ? { a2copied: m.alert2Copies } : {}));
@@ -327,14 +332,21 @@ class SdrChannel {
       this.counts.decodes++;
       this.lastDecode = { t: Date.now(), id: r.alert_id, value: r.value_raw, votes: null, fmt: 'ALERT2' };
       this.agent.deviceReading(this, { alert_id: r.alert_id, value_raw: r.value_raw, protocol: 'alert2', fmt: 'ALERT2', ts: r.ts,
-        freq_mhz: at.freq, level_dbfs: at.level, nf_dbfs: at.nf, snr_db: at.snr, burstKey, path: r.path,
+        freq_mhz: at.freq, level_dbfs: at.level, nf_dbfs: at.nf, snr_db: at.snr, burstKey, path: r.path, source: r.source,
         line: 'SDR,ALERT2,' + r.alert_id + ',' + r.value_raw + ',src=' + r.source + (r.path.length ? ',path=' + r.path.join('-') : '')
           + (r.stamp != null ? ',stamp=' + r.stamp : '') + ',before=' + r.before + ',mhz=' + at.freq });
     }
     // A reading again, by another path (each PDU is relayed along several):
     // not a reading, but the burst's list names what it repeats.
-    m.alert2Copies = out.receptions.filter(rx => rx.alert_id != null && rx.detail && rx.detail.duplicate && !rx.detail.test)
-      .slice(0, 4).map(rx => ({ aid: String(rx.alert_id), raw: rx.value_raw }));
+    const again = out.receptions.filter(rx => rx.alert_id != null && rx.detail && rx.detail.duplicate && !rx.detail.test);
+    m.a2Repeats = again.length;
+    // The transmitters the frames came from; self: reporting its own sensors.
+    const from = new Map();
+    for (const rx of out.receptions) if (rx.detail && rx.detail.source != null) {
+      from.set(rx.detail.source, from.get(rx.detail.source) || rx.detail.kind === 'self-report');
+    }
+    m.a2From = [...from].slice(0, 4).map(([id, self]) => (self ? { id, self: true } : { id }));
+    m.alert2Copies = again.slice(0, 4).map(rx => ({ aid: String(rx.alert_id), raw: rx.value_raw }));
     for (const rx of out.receptions) {
       this.agent.deviceReception(this, Object.assign({ protocol: 'alert2', level_dbfs: at.level, ts: at.ts }, rx,
         { detail: Object.assign({ fmt: 'ALERT2', nf_dbfs: at.nf, snr_db: at.snr, freq_mhz: at.freq }, rx.detail) }));

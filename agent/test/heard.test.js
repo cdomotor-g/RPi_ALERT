@@ -61,7 +61,11 @@ test('one reading\'s path, for the close-up\'s repeater names: through a repeate
   const { h } = agentWith({ t: Date.UTC(2026, 11, 22) });
   assert.deepEqual(h.pathFor(reading(101, 151.95)), { how: 'via', via: ['Test Peak Repeater', 'Never Heard Repeater'], guess: true }, 'two send on 151.95: the nearer first');
   assert.equal(h.pathFor(reading(555, 152.4, { station: null })).how, 'maybe');
-  assert.deepEqual(h.pathFor(reading(101, 151.5, { path: [10019, 10020] })), { how: 'alert2', via: ['10019', '10020'] });
+  assert.deepEqual(h.pathFor(reading(101, 151.5, { path: [10019, 10020] })), { how: 'alert2', ids: ['10019', '10020'], via: ['ID 10019', 'ID 10020'] });
+  // The transmitter goes by its name, where one is on record; with no path in it, the one that sent it.
+  h.agent.stations.slots = { 10019: ['Test Hill', null] };
+  assert.deepEqual(h.pathFor(reading(101, 151.5, { path: [10019, 10020] })).via, ['Test Hill', 'ID 10020']);
+  assert.deepEqual(h.pathFor(reading(101, 151.5, { a2: 10019 })), { how: 'alert2', ids: ['10019'], via: ['Test Hill'] });
 });
 
 test('the board: counts, signal by the hour, paths, copies; the newest first', () => {
@@ -152,6 +156,34 @@ test('through the agent: a burst knows how far its readings have got, until Floo
   read(6131);
   const j = agent.journey();
   assert.deepEqual([j.bursts, j.loose, j.undecoded, j.readings], [2, 1, 1, 3]);
+  // An ALERT2 packet too broken to read is a burst that did not decode.
+  agent.deviceEvent(session, 'burst', { ms: 200 });
+  agent.burstOutcome(session, { readings: 0, copies: 0, shadows: 0, alert2: 1, broken: 1, decoded: false });
+  assert.equal(agent.journey().undecoded, 2);
+});
+
+test('through the agent: the same reading on a second channel is heard twice; noise is set aside, not stored; ALERT2 by name', () => {
+  const { Agent } = require('../lib/agent');
+  const { Config } = require('../lib/config');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpa-twice-'));
+  const cfg = new Config(path.join(dir, 'config.json')).load();
+  cfg.update({ meganet: { token: 'mgn_test_token', endpoints: ['http://127.0.0.1:9/rest/v1'], stationsUrls: [] }, audio: { enabled: false } });
+  const agent = new Agent({ dataDir: dir, config: cfg, assumeClock: true, rtcDir: path.join(dir, 'no-rtc') });
+  agent.stations.slots = { 700: ['Sheet Hill', null] };
+  const ch = (n) => ({ name: () => 'RTL-SDR 1 #' + n, kind: 'sdr', key: 'sdr|1#' + n, point: () => 'rpi-test-sdr' + n }), one = ch(1), two = ch(2);
+  const readings = [], queued = [];
+  agent.uplink.addReading = (r) => queued.push(r);
+  agent.on('reading', (r) => readings.push(r));
+  const read = (s, aid, raw, extra) => agent.deviceReading(s, Object.assign({ alert_id: aid, value_raw: raw, protocol: 'alert', fmt: 'ABF', freq_mhz: 151.5 }, extra));
+  read(one, 6129, 5); read(two, 6129, 5); read(two, 6129, 6); read(one, 6129, 5);
+  assert.deepEqual(readings.map(r => !!r.again), [false, true, false, false], 'only the second channel\'s copy');
+  agent.deviceEvent(one, 'burst', { ms: 120 });
+  read(one, 7001, 9, { protocol: 'alert2', source: 700 }); read(one, 7002, 9, { protocol: 'alert2', source: 701 });
+  assert.deepEqual(readings.slice(-2).map(r => [r.a2, r.a2Name, r.station]), [[700, 'Sheet Hill', null], [701, 'ID 701', null]], 'the transmitter, never as the reading\'s station');
+  assert.deepEqual(queued.slice(-2).map(r => r.src), [700, 701]);
+  const b = agent.bursts[0];
+  agent.uplink.onSettled([{ burst: [b.t, b.key], ok: true, held: true }, { burst: [b.t, b.key], ok: true }]);
+  assert.deepEqual(b.send, { q: 2, st: 1, rf: 0, hd: 1 });
 });
 
 test('through the agent: a reading names its burst, and the burst carries who it was for the waterfall', () => {
@@ -193,6 +225,7 @@ test('the readings in a stretch, counted by kind: the minute counts for the last
   a.emit('reading', reading(101, 151.95, { kind: 'RAIN' }));
   a.emit('reading', reading(900, 151.95, { kind: 'BATTERY', protocol: 'alert2' }));
   a.emit('copy', { alert_id: 101, freq_mhz: 151.5 });
+  a.emit('burst-outcome', { read: { readings: 0, copies: 1, alert2: 0, decoded: true } });
   now.t += 60e3;
   const k = h.kinds(now.t - 30 * 60e3);
   assert.equal(k.from, 'minutes');
@@ -208,6 +241,38 @@ test('the readings in a stretch, counted by kind: the minute counts for the last
   assert.equal(day.from, 'hours');
   assert.equal(day.readings, 3);
   h.stop();
+});
+
+test('repeats, broken bursts, readings heard twice and what Flood-Net did, from the start of the same stretch', () => {
+  const now = { t: Date.UTC(2026, 11, 26, 4, 40, 0) }, HR = 3600e3;
+  const { a, h } = agentWith(now), dir = a.dataDir;
+  h.start();
+  const old = now.t;
+  a.emit('reading', reading(101, 151.5, { burstT: 1 }));
+  now.t += 80 * 60e3;                                                      // 6:00
+  a.emit('reading', reading(101, 151.95, { burstT: 2, again: true }));
+  a.emit('reading', reading(900, 151.95, { again: true, protocol: 'alert2', a2: 7 }));   // with no burst of its own
+  const out = (read) => a.emit('burst-outcome', { read });
+  out({ readings: 0, copies: 2, decoded: true });                          // legacy, nothing new
+  out({ readings: 0, copies: 0, a2repeats: 3, alert2: 1, decoded: true }); // ALERT2, nothing new
+  out({ readings: 1, copies: 0, a2repeats: 1, alert2: 1, decoded: true }); // one new beside a repeat: not a repeat burst
+  out({ readings: 0, copies: 0, alert2: 1, broken: 1, decoded: false });
+  a.emit('sent', { stored: 5, had: 2, held: 4, refused: 1 });
+  now.t += 60e3;
+  const k = h.kinds(now.t - 30 * 60e3), m = k.more;
+  assert.deepEqual([k.copies, k.copies2, m.rpn, m.rpn2, m.broken], [2, 1, 2, 4, 1]);
+  assert.deepEqual([m.twice, m.twice2, m.loose], [1, 1, 1]);
+  assert.deepEqual([m.stored, m.had, m.held, m.refused], [5, 2, 4, 1]);
+  assert.deepEqual([k.readings, k.since, m.since], [2, null, null]);
+  // Kept across a restart, the last half hour too.
+  h.stop();
+  const two = agentWith(now, dir);
+  two.h.load();
+  const k2 = two.h.kinds(now.t - 30 * 60e3);
+  assert.deepEqual([k2.readings, k2.copies, k2.more.held], [2, 2, 4]);
+  // Longer stretches start on the hour, bursts and tallies with them, and say when counting began.
+  const six = two.h.kinds(now.t - 6 * HR);
+  assert.deepEqual([six.start, six.readings, six.more.since], [Date.UTC(2026, 11, 26, 0, 0, 0), 3, old]);
 });
 
 test('each count says how many of its readings were ALERT2, and they add up in every group', () => {

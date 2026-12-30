@@ -47,7 +47,7 @@ class Uplink {
     this.file = path.join(opts.dataDir, 'queue.json');   // the queue before 0.9, read once and moved into the spool
     this.api = new MegaNet(() => this.cfg.get().meganet, this.log);
     const spool = (name) => new Spool({ dir: path.join(opts.dataDir, 'queue', name), log: this.log });
-    this.readings = spool('readings');       // { point, protocol, alert_id, value_raw, reading_ts, line?, freq_mhz?, rssi_dbm?, level_dbfs?, snr_db?, burst? (kept here, never sent) }
+    this.readings = spool('readings');       // { point, protocol, alert_id, value_raw, reading_ts, line?, freq_mhz?, rssi_dbm?, level_dbfs?, snr_db?, burst?, src? (kept here, never sent) }
     this.receptions = spool('receptions');   // { point, receiver, rx: {…} }
     this.pending = spool('pending');         // { kind: 'reading'|'reception', item, mono, boot }
     this.batch = BATCH; this.rxBatch = BATCH;
@@ -56,8 +56,11 @@ class Uplink {
     // Told of each batch that is done with: [{ burst: [t, key], ok }], for the
     // readings that say which burst they came in (the dashboard's burst journey).
     this.onSettled = null;
+    // Told what became of each batch: { stored, had, held, refused }.
+    this.onSent = null;
+    this.noisy = new Set();        // the ALERT2 relays Flood-Net has been seen to set aside (settleHeld)
     this.st = {
-      accepted: 0, duplicates: 0, rejected: 0, dropped: 0, posted: 0, reasons: [], lastOkAt: null, lastError: '',
+      accepted: 0, duplicates: 0, held: 0, rejected: 0, dropped: 0, posted: 0, reasons: [], lastOkAt: null, lastError: '',
       tokenRefused: false, label: '', rxSent: 0, rxRefused: 0, rxMissing: false, rxError: '', reportError: '', endpoint: null,
       untimedDropped: 0,
     };
@@ -141,7 +144,7 @@ class Uplink {
   // r: { point, protocol, alert_id, value_raw, ts|null, line, freq_mhz?, rssi_dbm?, level_dbfs?, snr_db?,
   //      burst? ([t, key] of the burst it came in: only for onSettled, MegaNet is not sent it) }
   addReading(r) {
-    const item = Object.assign({ point: r.point, protocol: r.protocol, alert_id: r.alert_id, value_raw: r.value_raw, reading_ts: r.ts, line: r.line || undefined, burst: r.burst || undefined }, heard(r));
+    const item = Object.assign({ point: r.point, protocol: r.protocol, alert_id: r.alert_id, value_raw: r.value_raw, reading_ts: r.ts, line: r.line || undefined, burst: r.burst || undefined, src: r.src ?? undefined }, heard(r));
     if (r.ts == null) { this.hold('reading', item); return; }
     this.readings.push(item);
     this.persistSoon();
@@ -241,15 +244,23 @@ class Uplink {
       this.readings.ack(picked);
       this.batch = Math.min(BATCH, this.batch * 2);
       this.st.posted += batch.length; this.st.accepted += out.accepted; this.st.duplicates += out.duplicates || 0;
+      // Flood-Net sets aside what only a relay known for noise brought, says how
+      // many, and numbers the ones it refused among the rest.
+      const nHeld = Number(out.held) || 0, held = this.heldOnes(batch, nHeld);
+      this.st.held += nHeld;
+      const rest = nHeld ? (held ? batch.map((_, i) => i).filter(i => !held.has(i)) : null) : batch.map((_, i) => i);
+      const refused = new Set();
       for (const x of out.rejected || []) {
         this.st.rejected++;
-        const r = batch[x.i];
+        const i = rest ? rest[x.i] : null, r = i != null ? batch[i] : null;
+        if (i != null) refused.add(i);
         this.st.reasons.unshift((r ? 'ID ' + r.alert_id + ': ' : '') + x.why);
       }
       this.st.reasons = this.st.reasons.slice(0, 6);
       if ((out.rejected || []).length) this.log.warn('MegaNet refused ' + out.rejected.length + ' of ' + batch.length + ': ' + this.st.reasons[0]);
       this.st.lastOkAt = Date.now(); this.st.lastError = ''; this.backoff = 0;
-      this.settled(batch, new Set((out.rejected || []).map(x => x.i)));
+      this.settled(batch, refused, held);
+      this.sent({ stored: out.accepted, had: out.duplicates || 0, held: nHeld, refused: (out.rejected || []).length });
       this.persistSoon();
       if (this.readings.length) this.schedule(0);
     } else if (res.status === 401 || res.status === 403) {
@@ -260,6 +271,7 @@ class Uplink {
       this.st.lastError = 'MegaNet refused a batch of ' + batch.length + ' as malformed (' + ((out && (out.message || out.hint)) || res.status) + ') — dropped.';
       this.log.error(this.st.lastError);
       this.settled(batch, null);
+      this.sent({ stored: 0, had: 0, held: 0, refused: batch.length });
       this.persistSoon();
       if (this.readings.length) this.schedule(FLUSH_MS);
     } else {
@@ -269,11 +281,39 @@ class Uplink {
     }
   }
 
+  sent(n) { if (this.onSent) try { this.onSent(n); } catch (e) { this.log.warn('could not count what was sent: ' + e.message); } }
+
+  // Which of an ALERT2 batch Flood-Net set aside → a Set of their places, or
+  // null when it cannot be told. It says only how many: those every relay of
+  // which (the same address and value, in the batch) is on its list of noisy
+  // ones. The list is learnt from the answers — the one relay whose readings
+  // come to that many is on it — so a batch that two lists would fit equally
+  // well marks nothing, and only the total is counted.
+  heldOnes(batch, n) {
+    if (!batch.length || batch[0].protocol !== 'alert2') return n ? null : new Set();
+    const by = new Map(), key = (r) => r.alert_id + ':' + r.value_raw;
+    for (const r of batch) { const k = key(r); if (!by.has(k)) by.set(k, new Set()); by.get(k).add(r.src); }
+    const under = (list) => new Set(batch.map((r, i) => i).filter(i => [...by.get(key(batch[i]))].every(s => s != null && list.has(s))));
+    const now = under(this.noisy);
+    if (now.size === n) return now;
+    const all = [...new Set(batch.map(r => r.src))].filter(s => s != null), fits = [];
+    for (const s of all) {
+      const list = new Set(this.noisy);
+      if (!list.delete(s)) list.add(s);
+      const set = under(list);
+      if (set.size === n) fits.push({ list, set });
+    }
+    if (fits.length !== 1) return n ? null : new Set();
+    this.noisy = fits[0].list;
+    return fits[0].set;
+  }
+
   // refused: the places in the batch MegaNet would not take, or null for all of it.
-  settled(batch, refused) {
+  // held: those it set aside as noise, or null when it cannot be told which.
+  settled(batch, refused, held) {
     if (!this.onSettled) return;
     const list = [];
-    batch.forEach((r, i) => { if (Array.isArray(r.burst)) list.push({ burst: r.burst, ok: !!refused && !refused.has(i) }); });
+    batch.forEach((r, i) => { if (Array.isArray(r.burst)) list.push(held && held.has(i) ? { burst: r.burst, ok: true, held: true } : { burst: r.burst, ok: !!refused && !refused.has(i) }); });
     if (!list.length) return;
     try { this.onSettled(list); } catch (e) { this.log.warn('could not say which bursts are stored: ' + e.message); }
   }

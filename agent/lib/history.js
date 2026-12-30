@@ -20,7 +20,7 @@ const path = require('node:path');
 const system = require('./system');
 
 const MINUTE = 60 * 1000;
-const KEEP_MS = 24 * 60 * MINUTE;
+const KEEP_MS = 25 * 60 * MINUTE;      // a day, and the hour it began in (lib/heard.js kinds)
 const LEVEL_EVERY_MS = 10 * 1000;   // the noise floor, averaged over the minute
 const SAVE_EVERY_MS = 10 * MINUTE;
 
@@ -47,7 +47,7 @@ class History {
       this.bump(r.receiverKey, r.receiver, !!(r.station && r.station.id != null) ? 4 : 5);
     };
     // A burst that decoded nothing: no reading, no repeat of one already heard,
-    // no ALERT2 packet and no shadow of a stronger burst (Flood-Net's
+    // no whole ALERT2 packet and no shadow of a stronger burst (Flood-Net's
     // "undecoded" reception). Counted when the burst is told its outcome.
     this.onOutcome = (o) => {
       const read = o && o.read;

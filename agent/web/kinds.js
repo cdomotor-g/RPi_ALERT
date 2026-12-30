@@ -5,10 +5,11 @@
 // that were repeats or decoded nothing. Every reading group adds up to the
 // same total, so one scale compares them all. A bar with ALERT2 readings in it
 // has them on top in purple (0.45), the legacy ones under in its own colour. Counts come from the agent
-// (lib/heard.js kinds(), /api/heard/kinds).
+// (lib/heard.js kinds(), /api/heard/kinds). The cards at the top of the page
+// count from the same answer (0.47, window.kindsNow), so the two always agree.
 
 (function () {
-  const K = { data: null, key: '', busy: false, at: 0, up: null, pokeAt: 0, pokeT: 0 };
+  const K = { data: null, key: '', busy: false, at: 0, up: null, what: '', live: false, base: null, pokeAt: 0, pokeT: 0 };
   const GREY = '#6b7f92', TYPE = '#4fb3c9', PATH = '#8fb8d6';
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const col = (c) => (c.startsWith('--') ? css(c) : c);
@@ -21,6 +22,9 @@
       .replace(/^Lockyer Valley$/, 'Lockyer V.').trim();
   }
   // A frequency as its bar says it: three decimals at least.
+  // The bar a way in is counted under: the same words here and in kindsSpots.
+  const viaLabel = (p) => (p.how === 'direct' ? 'straight' : p.how === 'unknown' ? 'not known' : p.how === 'alert2' ? p.via.map(shortVia).join(' › ') + ' (A2)' : p.via[0]);
+  const NO_OWNER = 'no owner on record';
   const freqText = (f) => String(f).replace(/0+$/, '').replace(/\.$/, '.0').padEnd(7, '0');
   const TYPES = { WL: 'water level', RN: 'rain', BT: 'battery', '?': 'unknown' };
   const TYPE_TIP = { WL: 'Water level, as the station register lists the address', RN: 'Rain, as the station register lists the address', BT: 'Battery voltage, as the station register lists the address', '?': 'The station register does not say what the address measures' };
@@ -31,6 +35,9 @@
     for (const st of (typeof radioSticks === 'function' ? radioSticks() : [])) if (hz >= st.lo && hz <= st.hi) return st.color;
     return '--accent';
   }
+
+  // A time of day; with its date, once that is not today.
+  const when = (t) => (new Date(t).toDateString() === new Date().toDateString() ? '' : new Date(t).toLocaleDateString('en-AU', { weekday: 'short' }) + ' ') + Charts.hhmm(t);
 
   // The bars, in groups, from the agent's counts.
   function groups(d) {
@@ -48,7 +55,7 @@
     const G = [];
     G.push({ name: 'Owner', bars: owners.map(o => ({ label: o.rest ? 'others' : shortOwner(o.label), n: o.n, n2: o.n2, c: '--accent', logo: o.rest ? null : o.logo,
       tip: (o.rest ? 'Other owners' : o.label) + ': ' + fmt(o.n) + ' readings, ' + pct(o.n) + split(o) }))
-      .concat(unk ? [{ label: 'unknown', n: unk, n2: unk2, c: GREY, tip: 'Not in Flood-Net\'s station list, so no owner known: ' + fmt(unk) + ' readings, ' + pct(unk) + split({ n: unk, n2: unk2 }) }] : []) });
+      .concat(unk ? [{ label: NO_OWNER, n: unk, n2: unk2, c: GREY, tip: 'No owner on record: the station is not in Flood-Net\'s list, or is there with no owner. ' + fmt(unk) + ' readings, ' + pct(unk) + split({ n: unk, n2: unk2 }) }] : []) });
     const pr = (k) => (d.protocols.find(p => p.label === k) || { n: 0 }).n;
     G.push({ name: 'Protocol', bars: [
       { label: 'ALERT', n: pr('alert'), c: '--alert', tip: 'Legacy ALERT: ' + fmt(pr('alert')) + ' readings, ' + pct(pr('alert')) },
@@ -59,10 +66,11 @@
       tip: f.label + ' MHz: ' + fmt(f.n) + ' readings, ' + pct(f.n) + split(f) })) });
     const paths = new Map(), addP = (key, label, q, c, tip, a2) => { const p = paths.get(key) || { label, n: 0, n2: 0, c, tip, a2 }; p.n += q.n; p.n2 += a2 ? q.n : q.n2 || 0; paths.set(key, p); };
     for (const p of d.paths) {
-      if (p.how === 'direct') addP('direct', 'straight', p, PATH, 'Straight from the station, no repeater');
-      else if (p.how === 'unknown') addP('unknown', 'not known', p, GREY, 'The frequency does not say: not a channel in Flood-Net\'s list of repeaters');
-      else if (p.how === 'alert2') addP('a2:' + p.via.join('>'), p.via.join(' › ') + ' (A2)', p, '--alert2', 'ALERT2, by the path it carries: ' + p.via.join(' › '), true);
-      else addP('r:' + p.via[0], p.via[0], p, PATH, 'Through ' + p.via[0] + (p.how === 'maybe' ? ' or straight (it sends on the frequency it listens on)' : '') + (p.guess ? ' — a guess: two repeaters send on that frequency' : ''));
+      if (p.how === 'direct') addP('direct', viaLabel(p), p, PATH, 'Straight from the station, no repeater');
+      else if (p.how === 'unknown') addP('unknown', viaLabel(p), p, GREY, 'The frequency does not say: not a channel in Flood-Net\'s list of repeaters');
+      else if (p.how === 'alert2') addP('a2:' + (p.ids || p.via).join('>'), viaLabel(p), p, '--alert2', 'The ALERT2 transmitter' + (p.via.length > 1 ? 's' : '') + ' it came through, not the station: '
+        + p.via.map((n, i) => (p.ids && n !== 'ID ' + p.ids[i] ? n + ' (ID ' + p.ids[i] + ')' : n + (p.ids ? ', no name on record' : ''))).join(' › '), true);
+      else addP('r:' + p.via[0], viaLabel(p), p, PATH, 'Through ' + p.via[0] + (p.how === 'maybe' ? ' or straight (it sends on the frequency it listens on)' : '') + (p.guess ? ' — a guess: two repeaters send on that frequency' : ''));
     }
     let came = [...paths.values()].sort((a, b) => b.n - a.n);
     if (came.length > 6) {
@@ -70,9 +78,12 @@
       came = came.slice(0, 5).concat([{ label: 'others', n: sum(rest, 'n'), n2: sum(rest, 'n2'), c: PATH, tip: 'Other repeaters and paths' }]);
     }
     G.push({ name: 'Came through', bars: came.map(p => Object.assign({}, p, { tip: p.tip + ': ' + fmt(p.n) + ' readings, ' + pct(p.n) + (p.a2 ? '' : split(p)) })) });
+    const m = d.more || {}, cp = { n: d.copies || 0, n2: d.copies2 || 0 }, rp = (m.rpn || 0) + (m.rpn2 || 0);
     G.push({ name: 'Not new', bursts: true, bars: [
-      { label: 'repeats', n: d.copies || 0, c: 'color-mix(in srgb, var(--text) 55%, var(--panel))', tip: 'Bursts that repeated a reading already heard (a station\'s repeat or a repeater\'s copy), all legacy ALERT: ' + fmt(d.copies || 0) },
-      { label: 'did not decode', n: d.failed || 0, c: '--bad', tip: 'Bursts heard that nothing came out of: ' + fmt(d.failed || 0) + (d.bursts ? ' of ' + fmt(d.bursts) + ' bursts' : '') }] });
+      { label: 'repeats', n: cp.n, n2: cp.n2, c: 'color-mix(in srgb, var(--text) 55%, var(--panel))', tip: 'Bursts with nothing new in them, only readings heard a moment before (a station\'s repeat or a repeater\'s copy): ' + fmt(cp.n) + split(cp)
+        + (rp ? '. All repeated readings, those beside a new one too: ' + fmt(rp) : '') + (m.since ? '. Counted since ' + when(m.since) : '') },
+      { label: 'did not decode', n: d.failed || 0, c: '--bad', tip: 'Bursts heard that nothing came out of: ' + fmt(d.failed || 0) + (d.bursts ? ' of ' + fmt(d.bursts) + ' bursts' : '')
+        + (m.broken ? '. In ' + fmt(m.broken) + ' of them an ALERT2 packet arrived, too broken to read' : '') }] });
     for (const g of G) g.bars = g.bars.filter(b => b.n > 0 || g.name === 'Protocol' || g.name === 'Type' || g.name === 'Not new');
     return G.filter(g => g.bars.length);
   }
@@ -102,13 +113,12 @@
     K.spots = null;
     const note = document.getElementById('kinds-note');
     if (!d) { plot.innerHTML = '<div class="kinds-empty dim">Counting…</div>'; return; }
-    const span = typeof timeRange === 'function' ? timeRange() : null;
-    const what = span && span.zoomed ? 'from ' + Charts.hhmm(d.t0) + ' to ' + Charts.hhmm(d.t1) : (typeof WINDOWS !== 'undefined' && WINDOWS[S.win] ? WINDOWS[S.win].text : '');
+    const what = K.what;
     const sub = document.getElementById('kinds-sub');
     if (sub) sub.textContent = '— readings in ' + what + ', by owner, protocol, type, frequency and path';
     if (!d.readings && !d.copies && !d.failed) {
       plot.style.height = '120px';
-      plot.innerHTML = '<div class="kinds-empty dim">' + (d.from === 'minutes' ? 'Nothing heard in ' + escX(what) + ' yet. The 30 min view counts from when the agent started.' : 'Nothing heard in ' + escX(what) + '.') + '</div>';
+      plot.innerHTML = '<div class="kinds-empty dim">' + (d.from === 'minutes' ? 'Nothing heard in ' + escX(what) + ' yet.' + (d.since ? ' Counted since ' + when(d.since) + '.' : '') : 'Nothing heard in ' + escX(what) + '.') + '</div>';
       if (note) note.textContent = '';
       return;
     }
@@ -191,10 +201,10 @@
     }
     if (note) {
       note.textContent = 'Each reading group adds up to the same ' + fmt(d.readings) + ' readings, so one scale compares them all. Repeats and did not decode count bursts'
-        + (d.bursts ? ', out of ' + fmt(d.bursts) + ' bursts heard' : '') + '. Point at a bar for its count and share.'
+        + (d.bursts ? ', out of ' + fmt(heardIn(d)) + ' bursts heard' : '') + '. Point at a bar for its count and share.'
         + (d.guessed > 0 ? ' For ' + fmt(d.guessed) + ' of them, from before the base station kept the two apart by the hour, the purple share is an estimate.' : '')
-        + (d.from === 'hours' ? ' Counted by the hour, so the first hour may reach a little further back.' : '')
-        + (d.from === 'minutes' && d.since && d.since > d.t0 + 60000 ? ' Counting since ' + Charts.hhmm(d.since) + ', when the agent started.' : '');
+        + (d.from === 'hours' ? ' Counted in whole hours, readings and bursts both' + (d.start ? ' since ' + when(d.start) : '') + '.' : '')
+        + (d.since ? ' Readings and bursts both counted since ' + when(d.since) + ', when this count began.' : '');
     }
     if (typeof redrawTracks === 'function') redrawTracks();
   }
@@ -210,7 +220,7 @@
     else if (fate === 'bad') one('Not new', 'did not decode');
     else if (fate === 'ok') {
       for (const w of burstWho(b)) {
-        one('Owner', w.owner ? shortOwner(w.owner) : 'unknown', w.owner ? 'others' : null);
+        one('Owner', w.owner ? shortOwner(w.owner) : NO_OWNER, w.owner ? 'others' : null);
         one('Protocol', w.protocol === 'alert2' ? 'ALERT2' : 'ALERT');
         one('Type', kindShort(w.kind).s, '?');
       }
@@ -218,10 +228,37 @@
       for (const r of S.readings) {
         if (r.burstT !== b.t || (b.key && r.receiverKey && r.receiverKey !== b.key)) continue;
         const p = r.via || { how: 'unknown', via: [] };
-        one('Came through', p.how === 'direct' ? 'straight' : p.how === 'unknown' ? 'not known' : p.how === 'alert2' ? p.via.join(' › ') + ' (A2)' : p.via[0], 'others');
+        one('Came through', viaLabel(p), 'others');
       }
     }
     return [...keys].map(k => { const s = at.get(k); return { id: k, cx: R.left + s.cx, w: s.w, y: R.top + window.scrollY + s.y }; });
+  };
+
+  // Every burst heard: those of the receivers that see bursts, and each reading
+  // from one that hands over readings alone (a serial receiver).
+  function heardIn(d) { return (d.bursts || 0) + ((d.more && d.more.loose) || 0); }
+
+  // The counts as they stand in the agent's status, to add what came in since the last answer.
+  function tally() {
+    const c = S.status && S.status.counts, m = S.status && S.status.meganet;
+    return c && m ? { heard: (c.bursts || 0) + (c.loose || 0), undecoded: c.undecoded || 0, readings: c.readings || 0, alert: c.alert || 0, alert2: c.alert2 || 0,
+      stored: m.accepted || 0, had: m.duplicates || 0, held: m.held || 0, refused: m.rejected || 0 } : null;
+  }
+
+  // The same stretch for the cards at the top (web/grid.js): its counts, live
+  // between one answer and the next, and how to say it. null while counting.
+  window.kindsNow = function () {
+    // Every other tab shows the cards too, with nothing there to ask for the count.
+    if (S.tab !== 'dash' && !document.hidden && Date.now() - K.at >= 30000) load();
+    const d = K.data;
+    if (!d) return null;
+    const m = d.more || {}, pr = (k) => (d.protocols.find(p => p.label === k) || { n: 0 }).n, now = K.live && tally(), was = K.base;
+    const n = { heard: heardIn(d), undecoded: d.failed || 0, readings: d.readings || 0, alert: pr('alert'), alert2: pr('alert2'),
+      stored: m.stored || 0, had: m.had || 0, held: m.held || 0, refused: m.refused || 0 };
+    // Counts that went down are a restarted agent's: nothing to add until the next answer.
+    if (now && was) for (const k of Object.keys(n)) n[k] += Math.max(0, now[k] - was[k]);
+    return Object.assign(n, { twice: m.twice || 0, twice2: m.twice2 || 0, broken: m.broken || 0,
+      text: d.since ? 'since ' + when(d.since) : 'in ' + K.what, sentText: m.since || d.since ? 'since ' + when(m.since || d.since) : 'in ' + K.what });
   };
 
   // Which bars went up between two counts of the same window, and by how much.
@@ -230,7 +267,9 @@
     const was = flat(a), by = new Map();
     for (const [k, n] of flat(b)) if (n > (was.get(k) || 0)) by.set(k, n - (was.get(k) || 0));
     if (!by.size) return null;
-    return { by, a2: by.has('Protocol|ALERT2') && !by.has('Protocol|ALERT') };
+    const more = (k) => (b[k] || 0) - (a[k] || 0);
+    // Purple when all of it was ALERT2: its readings, or a repeat of them.
+    return { by, a2: by.has('Protocol|ALERT2') ? !by.has('Protocol|ALERT') : !by.has('Protocol|ALERT') && more('copies2') > 0 && more('copies2') >= more('copies') };
   }
 
   async function load(force, poked) {
@@ -245,7 +284,10 @@
       // count, not a new window, and not the half-minute refresh after time away.
       K.up = poked && !document.hidden && K.data && key === K.key && Date.now() - K.at < 60000 ? rises(K.data, d) : null;
       K.data = d; K.key = key; K.at = Date.now();
-      draw();
+      K.what = r.zoomed ? 'the stretch from ' + Charts.hhmm(d.t0) + ' to ' + Charts.hhmm(d.t1) : typeof WINDOWS !== 'undefined' && WINDOWS[S.win] ? WINDOWS[S.win].text : 'the last 30 min';
+      K.live = d.now - d.t1 < 60000; K.base = tally();
+      if (S.tab === 'dash') draw(); else { K.drawnW = 0; K.up = null; }
+      if (typeof renderGrid === 'function') renderGrid();
     } catch (_) {} finally { K.busy = false; }
   }
 

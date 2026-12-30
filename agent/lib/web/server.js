@@ -706,7 +706,7 @@ class WebServer {
       return this.json(res, 200, await a.survey.status());
     }
     if (p === '/api/send-now' && req.method === 'POST') { a.uplink.sendNow(); return this.json(res, 200, { ok: true }); }
-    if (p === '/api/stations/refresh' && req.method === 'POST') { a.stations.refresh(); return this.json(res, 200, { ok: true }); }
+    if (p === '/api/stations/refresh' && req.method === 'POST') { a.stations.refresh(true); return this.json(res, 200, { ok: true }); }
     if (p === '/api/devices/rescan' && req.method === 'POST') { a.devices.scan(); return this.json(res, 200, { ok: true }); }
     if (p === '/api/devices/restart' && req.method === 'POST') {
       const s = a.devices.all().find(x => x.key === body.key);

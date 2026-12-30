@@ -44,6 +44,7 @@ const system = require('./system');
 const webpw = require('./web-password');
 const pkg = require('../package.json');
 
+const AGAIN_MS = 20 * 1000;     // the same reading on another channel within this is the one transmission relayed
 const RECENT = 500;
 // Enough for the dashboard's half hour on a busy stick with four channels.
 const BURSTS = 2000;
@@ -72,10 +73,12 @@ class Agent extends EventEmitter {
       syncRtc: () => system.priv('rtc-sync').then(privOk) });
     this.uplink = new Uplink({ config: this.config, clock: this.clock, log: this.log.child('meganet'), dataDir: this.dataDir }).load();
     this.uplink.onSettled = (list) => this.burstsSettled(list);
+    this.uplink.onSent = (n) => this.emit('sent', n);
     // Asking MegaNet for a token instead of having one typed in (0048).
     this.tokenRequest = new TokenRequest({ config: this.config, api: this.uplink.api, dataDir: this.dataDir, log: this.log.child('token'),
       describe: () => this.tokenRequestPayload() }).load();
-    this.stations = new Stations({ dataDir: this.dataDir, log: this.log.child('stations'), getUrls: () => this.config.get().meganet.stationsUrls }).load();
+    this.stations = new Stations({ dataDir: this.dataDir, log: this.log.child('stations'), getUrls: () => this.config.get().meganet.stationsUrls,
+      getMeganet: () => this.config.get().meganet }).load();
     this.audio = new Audio({ log: this.log.child('audio'), getCfg: () => this.config.get().audio });
     // Bursts on chosen channels kept as IQ (receivers.record).
     this.recorder = new Recorder(this).load();
@@ -96,6 +99,7 @@ class Agent extends EventEmitter {
     this.bursts = [];
     // bursts: heard on air; loose: readings a radio handed over with no burst of
     // its own; undecoded: bursts nothing came out of.
+    this.lately = new Map();       // protocol:address:value → { t, key } of the readings of the last 20 s
     this.counts = { readings: 0, alert: 0, alert2: 0, receptions: 0, bursts: 0, loose: 0, undecoded: 0 };
     this.startedAt = Date.now();
     // For the checks a beta station runs on itself (lib/betacheck.js): when it
@@ -213,6 +217,12 @@ class Agent extends EventEmitter {
       nf_dbm: r.nf_dbm ?? null, nf_dbfs: r.nf_dbfs ?? null, snr_db: snrOf(r), freq_mhz: num(r.freq_mhz),
       path: Array.isArray(r.path) && r.path.length ? r.path.slice(0, 8) : null,
     };
+    // The ALERT2 transmitter it came from (never its station: a transmitter
+    // relays other stations' readings too).
+    if (r.source != null) { item.a2 = Number(r.source); item.a2Name = this.stations.alert2Name(r.source); }
+    // The same reading on another of this Pi's channels a moment ago (a
+    // repeater sends it on, on its own frequency): Flood-Net keeps it once.
+    if (this.heardTwice(session.key, r)) item.again = true;
     // The burst it came in, so the waterfall can name the station on it: the
     // newest from this receiver not yet told its outcome (a decode follows
     // its burst by a fraction of a second).
@@ -224,7 +234,7 @@ class Agent extends EventEmitter {
       item.burstFirst = b.heard.length === 0;
       if (b.heard.length < 8) b.heard.push({ aid: String(r.alert_id), name: item.station ? item.station.name : null, shared: item.shared, value: item.eng,
         logo: item.station && item.station.logo || null, owner: item.station && item.station.owner || null, kind: item.kind || null,
-        protocol: item.protocol || null });
+        protocol: item.protocol || null, a2Name: item.a2Name || null });
     } else this.counts.loose++;
     // How it reached this Pi, so the close-up can name each channel's repeater.
     if (this.heard && this.heard.pathFor) {
@@ -244,18 +254,28 @@ class Agent extends EventEmitter {
       // With how it was heard — the frequency and the signal (MegaNet 0050), which
       // the Message Log shows beside the reading.
       this.uplink.addReading({ point: point.pointId, protocol: r.protocol, alert_id: r.alert_id, value_raw: r.value_raw, ts, line: r.line,
-        freq_mhz: item.freq_mhz, rssi_dbm: num(item.rssi_dbm), level_dbfs: num(item.level_dbfs), snr_db: item.snr_db, burst: b ? [b.t, b.key] : undefined });
+        freq_mhz: item.freq_mhz, rssi_dbm: num(item.rssi_dbm), level_dbfs: num(item.level_dbfs), snr_db: item.snr_db, src: item.a2, burst: b ? [b.t, b.key] : undefined });
     }
+  }
+
+  // Was this reading (same protocol, address and value) heard on another
+  // channel within the last 20 s? Remembers it either way.
+  heardTwice(key, r) {
+    const now = Date.now(), k = r.protocol + ':' + r.alert_id + ':' + r.value_raw, was = this.lately.get(k);
+    this.lately.delete(k);
+    this.lately.set(k, { t: now, key: was && now - was.t < AGAIN_MS ? was.key : key });
+    for (const [k0, v] of this.lately) { if (now - v.t < AGAIN_MS) break; this.lately.delete(k0); }
+    return !!(was && now - was.t < AGAIN_MS && was.key !== key);
   }
 
   // Flood-Net has taken (or refused) readings: mark the bursts they came in, and
   // say so once for the lot. A burst from before a restart is no longer here.
   burstsSettled(list) {
     const id = (t, key) => t + '|' + key, by = new Map(this.bursts.map(b => [id(b.t, b.key), b])), hit = new Set();
-    for (const { burst, ok } of list) {
+    for (const { burst, ok, held } of list) {
       const b = by.get(id(burst[0], burst[1]));
       if (!b || !b.send) continue;
-      if (ok) b.send.st++; else b.send.rf++;
+      if (held) b.send.hd = (b.send.hd || 0) + 1; else if (ok) b.send.st++; else b.send.rf++;
       hit.add(b);
     }
     if (hit.size) this.emit('burst-sent', { bursts: [...hit].map(b => ({ t: b.t, key: b.key, send: b.send })) });
@@ -266,7 +286,8 @@ class Agent extends EventEmitter {
   journey() {
     const u = this.uplink, c = this.counts;
     return { bursts: c.bursts, loose: c.loose, undecoded: c.undecoded, readings: c.readings, alert: c.alert, alert2: c.alert2,
-      queued: u.readings.length, waitingForClock: u.pending.length, accepted: u.st.accepted, duplicates: u.st.duplicates, lastOkAt: u.st.lastOkAt };
+      queued: u.readings.length, waitingForClock: u.pending.length, accepted: u.st.accepted, duplicates: u.st.duplicates,
+      held: u.st.held, rejected: u.st.rejected, lastOkAt: u.st.lastOkAt };
   }
 
   deviceReception(session, rx) {
@@ -323,6 +344,9 @@ class Agent extends EventEmitter {
     };
     if (read.copied) read.copied = read.copied.map(said);
     if (read.a2copied) read.a2copied = read.a2copied.map(said);
+    // Which ALERT2 transmitters it came from, by name (a station reporting its
+    // own sensors sends no readings, so its frame has only this to say who).
+    if (read.a2from) read.a2from = read.a2from.map(x => Object.assign({ name: this.stations.alert2Name(x.id) }, x));
     b.read = read;
     if (!read.decoded && !read.shadows) this.counts.undecoded++;     // as lib/history.js counts them
     this.emit('burst-outcome', { t: b.t, key: b.key, receiver, read, heard: b.heard || null, send: b.send || null });

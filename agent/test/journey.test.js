@@ -14,6 +14,11 @@ test('the four lights: heard, decoded, waiting, stored', () => {
   assert.deepEqual(J.lights(send(2, 1, 0), 'ok'), ['on', 'on', 'on', 'off'], 'one of two stored');
   assert.deepEqual(J.lights(send(2, 2, 0), 'ok'), ['on', 'on', 'on', 'on']);
   assert.deepEqual(J.lights(send(2, 1, 1), 'ok'), ['on', 'on', 'on', 'bad']);
+  // Set aside as noise: sent and answered, but not stored.
+  const held = (q, st, hd) => ({ send: { q, st, rf: 0, hd } });
+  assert.deepEqual(J.lights(held(2, 0, 2), 'ok'), ['on', 'on', 'on', 'none']);
+  assert.deepEqual(J.lights(held(2, 1, 1), 'ok'), ['on', 'on', 'on', 'on']);
+  assert.deepEqual(J.lights(held(2, 0, 1), 'ok'), ['on', 'on', 'on', 'off']);
 });
 
 test('the same in words', () => {
@@ -21,6 +26,7 @@ test('the same in words', () => {
   assert.match(J.words({ send: { q: 2, st: 1, rf: 0 } }, 'ok'), /1 of 2 readings stored/);
   assert.match(J.words({ send: { q: 1, st: 1, rf: 0 } }, 'ok'), /stored in Flood-Net$/);
   assert.match(J.words({ send: { q: 1, st: 0, rf: 1 } }, 'ok'), /refused it/);
+  assert.match(J.words({ send: { q: 2, st: 1, rf: 0, hd: 1 } }, 'ok'), /set 1 of 2 readings aside as noise/);
   assert.match(J.words({}, 'ok'), /sending to Flood-Net is off/);
   assert.match(J.words({}, 'bad'), /did not decode/);
 });

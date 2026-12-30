@@ -87,7 +87,10 @@ function defaults() {
       // at (request_token = yes on the SD card). Turns itself off once a token
       // is approved, or when an administrator turns a request down.
       autoRequest: false,
-      // Station names for the dashboard and the "heard" location, refreshed daily.
+      // Station names for the dashboard and the "heard" location come from
+      // MegaNet's database (the endpoints above), asked hourly whether they
+      // changed. These are the website's copies, for while it cannot be reached;
+      // the owners' file is beside them. None here: no names are fetched at all.
       stationsUrls: ['https://floodwarning.net/stations.json', 'https://cdomotor-g.github.io/MegaNet/stations.json'],
     },
     // Where the receivers are. A GPS fix, when there is one and useGps is on,

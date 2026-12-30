@@ -352,7 +352,7 @@ function readingRow(r, fresh) {
   const st = r.station ? ownerLogo(r.station) + esc(r.station.name) + (r.station.km != null ? ' <span class="dim small">' + r.station.km + ' km</span>' : '') + (r.shared ? ' <span class="dim small" title="This address is carried by ' + r.shared + ' stations; the nearest is shown">(' + r.shared + ')</span>' : '') : '<span class="dim">—</span>';
   const sig = signalCell(r);
   return '<tr' + (fresh ? ' class="fresh"' : '') + '><td>' + hhmmss(r.t) + (r.timed ? '' : ' <span class="dim small" title="Held until the Pi\'s clock is set by NTP or GPS">⏳</span>') + '</td><td>'
-    + protoTag(r.protocol) + ' <span class="dim small">' + esc(r.fmt || '') + '</span></td><td class="num">' + esc(r.alert_id) + '</td><td class="wrap">' + st
+    + protoTag(r.protocol) + ' <span class="dim small">' + esc(r.fmt || '') + '</span></td><td class="num">' + esc(r.alert_id) + '</td><td class="wrap">' + st + (r.a2Name ? ' <span class="dim small" title="The ALERT2 transmitter it came through, ID ' + esc(r.a2) + '">via ' + esc(shortVia(r.a2Name)) + '</span>' : '')
     + '</td><td class="num"><b>' + esc(r.eng) + '</b>' + (String(r.eng) !== String(r.value_raw) ? ' <span class="dim small">' + esc(r.value_raw) + '</span>' : '') + '</td><td class="dim small">' + sig + '</td><td class="dim small">' + esc(r.receiver) + '</td></tr>';
 }
 
@@ -362,7 +362,7 @@ function renderReadings(freshOne) {
   const list = S.readings.slice(0, n);
   $('#readings').innerHTML = list.length ? list.map((r, i) => readingRow(r, freshOne && i === 0)).join('')
     : '<tr><td colspan="7" class="dim">Nothing heard yet. Readings appear here as each burst is decoded.</td></tr>';
-  $('#read-count').textContent = S.readings.length ? '(' + S.readings.length + ' this session)' : '';
+  $('#read-count').textContent = S.readings.length ? '(' + S.readings.length + ' newest)' : '';
   renderTopHeard();
 }
 const readingsPaced = paced(renderReadings, DRAW_MS);
@@ -488,7 +488,12 @@ function liveChart(c, d, t0, t1) {
       return lines.join('\n');
     },
   });
-  return { bursts: bursts.length, readings: reads.length };
+  // The page keeps the newest 500 readings: on a busy channel the half hour
+  // holds more, and those before them are counted from the history's minutes.
+  const last = S.readings[S.readings.length - 1], full = S.readings.length >= 500 && last.t > t0;
+  let older = 0;
+  if (full) for (const [key, h] of S.hist.rx) if (!d || key === d.key) for (const p of h.rows) if (p[0] + MIN > t0 && p[0] + MIN <= last.t) older += p[2] || 0;
+  return { bursts: bursts.length, readings: reads.length + older };
 }
 
 const chartsPaced = paced(() => drawCharts(), DRAW_MS);
@@ -544,6 +549,9 @@ function fitWide() {
   $('#hrs-box').style.height = h ? HRS.head + rows * rowH + 'px' : '';
 }
 
+// An ALERT2 transmitter in words: its name where Flood-Net has one, else its ID.
+function a2Said(x) { return shortVia(x.name || 'ID ' + x.id); }
+
 // ── bursts as a table: the Overview's last ten, the Bursts tab's last 200 ──
 // A burst's readings: what its receiver decoded within 4 s of it.
 function burstReadings(b) {
@@ -559,10 +567,11 @@ function burstRow(b) {
   // ALERT2 frames with nothing new; or nothing.
   const o = b.read;
   const dec = rd.length
-    ? rd.slice(0, 3).map(r => protoTag(r.protocol) + ' ' + esc(r.alert_id) + ' = <b>' + esc(r.eng) + '</b>' + (r.station ? ' ' + ownerLogo(r.station) + '<span class="dim">' + esc(r.station.name) + '</span>' : '')).join('<br>')
+    ? rd.slice(0, 3).map(r => protoTag(r.protocol) + ' ' + esc(r.alert_id) + ' = <b>' + esc(r.eng) + '</b>' + (r.station ? ' ' + ownerLogo(r.station) + '<span class="dim">' + esc(r.station.name) + '</span>' : r.a2Name ? ' <span class="dim">via ' + esc(shortVia(r.a2Name)) + '</span>' : '')).join('<br>')
       + (rd.length > 3 ? ' <span class="dim">and ' + (rd.length - 3) + ' more</span>' : '')
-    : o && o.copies ? '<span class="dim" title="Another transmission of a reading heard in the last few seconds — a station\'s repeat, or a repeater\'s copy. Sent to Flood-Net as a reception, not as a reading again.">a repeat of a reading already heard</span>'
-    : o && o.decoded ? '<span class="dim" title="Decoded, and every reading in it was one already heard">decoded — nothing new</span>'
+    : o && (o.copies || o.a2repeats) ? '<span class="dim" title="Another transmission of a reading heard in the last few seconds — a station\'s repeat, or a repeater\'s copy. Sent to Flood-Net as a reception, not as a reading again.">a repeat of a reading already heard</span>'
+    : o && o.decoded ? '<span class="dim" title="Decoded, with no new reading in it">decoded — nothing new' + (o.a2from && o.a2from.length ? ', from ' + esc(o.a2from.map(a2Said).join(', ')) : '') + '</span>'
+    : o && o.broken ? '<span class="warn-t" title="An ALERT2 packet arrived, too broken to read">a broken ALERT2 packet</span>'
     : o && o.shadows ? '<span class="warn-t" title="What it held was a weaker echo of a stronger station\'s reading, not a reading of its own">a shadow of another reading</span>'
     : o || b.kind !== 'sdr' ? '<span class="warn-t" title="No reading came from it: too weak, two at once, or a format this receiver is not set to">nothing read</span>'
     : '<span class="dim">…</span>';
@@ -803,7 +812,7 @@ function renderNf(box, d) {
 
 // The Pi itself (0.27): one chart, two lanes on one time axis. Its health,
 // temperature on the left in °C and load and memory on the right in %, with
-// every core busy dashed at 100 %; under it the packets that came in, a bar a
+// every core busy dashed at 100 %; under it the readings that came in, a bar a
 // few minutes: every message (reading) decoded from a station in Flood-Net's
 // list, every one from a station not in it (lighter), and bursts that decoded
 // nothing (red). Messages, not bursts, because a burst can carry two or three
@@ -850,16 +859,17 @@ function renderPi() {
   const rows = packetRows();
   const sums = [0, 0, 0, 0];
   for (const r of rows) if (r[0] >= t0 && r[0] <= t1) for (let i = 0; i < 4; i++) sums[i] += r[i + 1];
-  const pin = sums.reduce((a, b) => a + b, 0);
+  const pin = sums[0] + sums[1] + sums[2];
   let onAir = 0;
   for (const r of rows) if (r[0] >= t0 && r[0] <= t1) onAir += r[5];
   const now = [];
   now.push([sy.tempC != null ? 'Temperature ' + sy.tempC + ' °C' : 'Temperature not reported', hot(sy.tempC)]);
   now.push(['Load ' + (sy.load ? loadPct(sy.load[0]) + ' % of ' + cores + ' cores' : '—'), '--accent']);
   now.push(['Memory ' + (memPct != null ? memPct + ' %' : '—'), '--alert2']);
-  const pnow = [['In ' + pin, '--text']];
-  PKT.forEach(([k, , cc, a], i) => { if (sums[i] || k !== 'unchecked') pnow.push([[ 'known', 'unknown', 'older', 'did not decode'][i] + ' ' + sums[i], a < 1 ? Charts.alpha(cc, Math.max(a, 0.7)) : cc]); });
-  pnow.push(['· bursts on air ' + onAir, '--dim']);
+  // Readings and bursts are two different counts, so each says which it is.
+  const pnow = [['Readings ' + pin, '--text']];
+  PKT.forEach(([k, , cc, a], i) => { if (k !== 'failed' && (sums[i] || k !== 'unchecked')) pnow.push([['in the list', 'not in it', 'older'][i] + ' ' + sums[i], a < 1 ? Charts.alpha(cc, Math.max(a, 0.7)) : cc]); });
+  pnow.push(['· Bursts ' + onAir, '--dim'], ['did not decode ' + sums[3], '--bad']);
   TimePlot.draw(c, { t0, t1, lanes: [
     { weight: 1.25, title: 'Health', now, axes: [
       { side: 'left', min: tLo, max: tHi, step: tHi - tLo > 40 ? 20 : 10, fmt: v => v + '°', color: '--ok',
@@ -869,7 +879,7 @@ function renderPi() {
         lines: [{ pts: sys.map(p => [p[0], p[3]]), color: '--alert2', width: 1.4 }, { pts: sys.map(p => [p[0], loadPct(p[2])]), color: '--accent', fill: true }],
         refs: [{ v: 100, color: '--accent', label: 'every core busy' }] },
     ] },
-    { weight: 1, title: 'Packets in', now: pnow, axes: [],
+    { weight: 1, title: 'Readings', now: pnow, axes: [],
       stacks: { bin, rows: rows.map(r => r.slice(0, 5)), colors: PKT.map(([, , cc, a]) => a < 1 ? Charts.alpha(cc, a) : cc) } },
   ] });
   TimePlot.wire(c, {
@@ -884,8 +894,8 @@ function renderPi() {
       }
       const b0 = Math.floor(t / bin) * bin, a = [0, 0, 0, 0, 0];
       for (const r of rows) if (r[0] >= b0 && r[0] < b0 + bin) for (let i = 0; i < 5; i++) a[i] += r[i + 1];
-      const n = a[0] + a[1] + a[2] + a[3];
-      lines.push(Charts.hhmm(b0) + '–' + Charts.hhmm(b0 + bin) + ': ' + (n ? n + ' packets in' : 'no packets'));
+      const n = a[0] + a[1] + a[2];
+      lines.push(Charts.hhmm(b0) + '–' + Charts.hhmm(b0 + bin) + ': ' + (n ? n + ' reading' + (n === 1 ? '' : 's') : 'no readings'));
       PKT.forEach(([, words], i) => { if (a[i]) lines.push('  ' + a[i] + ' ' + words); });
       if (a[4]) lines.push('  ' + a[4] + ' bursts heard on air');
       return lines.join('\n');
@@ -905,7 +915,7 @@ function renderPi() {
   else if (p && p.underVoltageSinceBoot) notes.push('⚠ Under-voltage since boot.');
   if (p && p.throttledNow) notes.push('⚠ Slowed down (throttled) now.');
   else if (p && p.throttledSinceBoot) notes.push('Throttled at some point since boot.');
-  notes.push(sys.length < 3 ? 'The chart fills in a point a minute.' : 'A point a minute, the last day kept through restarts. Packets: ' + Math.round(bin / MIN) + ' min a bar.');
+  notes.push(sys.length < 3 ? 'The chart fills in a point a minute.' : 'A point a minute, the last day kept through restarts. Readings: ' + Math.round(bin / MIN) + ' min a bar.');
   notes.push('Drag across the chart to zoom in, double-click to go back.');
   $('#pi-note').textContent = notes.join(' ');
 }
@@ -1381,7 +1391,7 @@ function channelRepeaters(chans, R) {
     T.of++;
     const v = r.via, name = v.how === 'alert2' ? v.via[v.via.length - 1] : (v.how === 'via' || v.how === 'maybe') ? v.via[0] : null;
     if (!name) continue;
-    const key = v.how === 'alert2' ? 'repeater ' + name : name;
+    const key = shortVia(name);
     T.by[key] = (T.by[key] || 0) + 1;
     if (v.how === 'maybe') T.maybe[key] = true;
   }
@@ -1472,7 +1482,7 @@ function drawZoom(sticks, R, z) {
   const fateOf = (b) => {
     const who = typeof burstWho === 'function' ? burstWho(b) : [];
     if (who.length) return 'ok';
-    if (b.read && b.read.copies) return 'rep';
+    if (b.read && (b.read.copies || b.read.a2repeats)) return 'rep';
     // ALERT2 frames that decoded but carried no reading this Pi keeps (a
     // status frame, say) are not a failed burst.
     if (b.read && b.read.alert2 && b.read.decoded) return 'a2';
@@ -1591,16 +1601,20 @@ function drawZoom(sticks, R, z) {
     // all that address's (wfLabel names the first, and "+N" counts the rest).
     const vals = burstValues(b), off = burstOffHz(b);
     const who = f === 'ok' ? burstWho(b) : [], a2c = b.read && b.read.a2copied && b.read.a2copied.length ? b.read.a2copied : null;
-    const lead = who[0] || (f === 'a2' && a2c ? a2c[0] : f === 'rep' && b.read && b.read.copied ? b.read.copied[0] : null);
+    const from = b.read && b.read.a2from && b.read.a2from.length ? b.read.a2from : null;
+    const lead = who[0] || (f === 'rep' && b.read.copied && b.read.copied.length ? b.read.copied[0] : (f === 'a2' || f === 'rep') && a2c ? a2c[0] : null);
     const shown = lead ? (vals.find(v => v.aid === lead.aid) || (lead.value != null ? { aid: lead.aid, value: String(lead.value) } : vals[0])) : vals[0];
-    const isA2 = f === 'a2' || !!(lead && lead.protocol === 'alert2');
+    const isA2 = f === 'a2' || !!(lead && lead.protocol === 'alert2') || (f === 'rep' && !b.read.copies);
     const a2more = a2c && a2c.length > 1 ? ' +' + (a2c.length - 1) : '';
-    const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels) : f === 'rep' ? '↻ a repeat'
-      : f === 'a2' ? (a2c ? '↻ ' + (S.wfLabels === 'aids' ? a2c[0].aid : a2c[0].name || 'address ' + a2c[0].aid) + a2more : 'ALERT2 frame')
+    const name = f === 'ok' ? wfLabel(b, S.wfLabels === 'off' ? 'names' : S.wfLabels)
+      : f === 'rep' && b.read.copies ? '↻ a repeat'
+      : (f === 'a2' || f === 'rep') && a2c ? '↻ ' + (S.wfLabels === 'aids' ? a2c[0].aid : nameOrVia(Object.assign({ a2Name: from && from[0].name }, a2c[0]))) + a2more
+      : f === 'rep' ? '↻ a repeat' : f === 'a2' ? (from ? a2Said(from[0]) + ', no reading' : 'ALERT2, no reading')
       : f === 'bad' ? 'did not decode' : 'decoding…';
     const ty = shown ? kindShort(lead && lead.kind) : null;
     const tip = hhmmss(b.t) + ' · ' + Channels.mhz(m.hz) + ' MHz' + (off != null ? ' · carrier ' + offText(off) + ' off the channel' : b.read && b.read.cfoSplit ? ' · two carriers in one burst' : '')
-      + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '');
+      + (vals.length ? '\n' + vals.map(v => v.aid + ' = ' + v.value).join(', ') : '')
+      + (from ? '\nALERT2 transmitter: ' + from.map(x => (x.name && x.name !== 'ID ' + x.id ? x.name + ' (ID ' + x.id + ')' : 'ID ' + x.id + ', no name on record')).join(', ') : '');
     if (dot) { dot._li = String(out.length); dot._f = f; leadMarks.push(dot); }
     const way = Journey.words(b, f), lamps = Journey.lights(b, f).map(c => '<b class="' + c + '"></b>').join('');
     out.push('<div class="bl' + (isA2 ? ' a2' : '') + '" data-li="' + out.length + '" style="top:' + Math.round(y) + 'px" title="' + esc(tip + '\n' + way) + '"><i class="' + f + '"></i><span class="bl-n">' + (f === 'ok' ? ownerLogo(burstOwner(b), true) : '<span class="olg none"></span>') + esc(name || '') + '</span>'
@@ -2286,7 +2300,7 @@ function renderSurvey() {
   const freqOf = (pid) => { const p = v.points && v.points[pid]; return p && p.freq_mhz ? p.freq_mhz + ' MHz' : pid.replace(/^rpi-[0-9a-f]+-/, ''); };
   const lvl = (x, u) => x == null ? '—' : x + ' ' + (u || '');
   setHtml($('#sv-rows'), rows.length ? rows.map(r => '<tr><td class="st">' + (r.station ? ownerLogo(r.station) + esc(r.station.name) + (r.station.km != null ? ' <span class="dim small">' + r.station.km.toFixed(r.station.km < 10 ? 1 : 0) + ' km</span>' : '')
-      + (r.shared ? ' <span class="dim small">(+' + (r.shared - 1) + ' share it)</span>' : '') : '<span class="dim">not in the register</span>') + '</td>'
+      + (r.shared ? ' <span class="dim small">(+' + (r.shared - 1) + ' share it)</span>' : '') : '<span class="dim">not in Flood-Net\'s list</span>') + '</td>'
     + '<td class="num">' + r.alert_id + '</td><td class="num">' + r.ok + '</td><td class="num">' + (r.bad || '') + '</td>'
     + '<td>' + esc(r.last ? ago(v.now - r.last) : '—') + '</td><td class="num">' + esc(lvl(r.level.p50, r.unit)) + '</td>'
     + '<td class="num dim">' + (r.level.p10 == null ? '' : r.level.p10 + ' … ' + r.level.p90) + '</td><td class="num">' + (r.snr == null ? '—' : r.snr + ' dB') + '</td>'
@@ -2356,7 +2370,7 @@ function journeyNow(o) {
   if (!n || !s) return;
   s.counts = Object.assign({}, s.counts); s.meganet = Object.assign({}, s.meganet);
   for (const k of ['bursts', 'loose', 'undecoded', 'readings', 'alert', 'alert2']) s.counts[k] = n[k];
-  for (const k of ['queued', 'waitingForClock', 'accepted', 'duplicates', 'lastOkAt']) s.meganet[k] = n[k];
+  for (const k of ['queued', 'waitingForClock', 'accepted', 'duplicates', 'held', 'rejected', 'lastOkAt']) s.meganet[k] = n[k];
   if (typeof renderGrid === 'function') renderGrid();
 }
 

@@ -265,3 +265,29 @@ test('each batch done with says which bursts it held, and MegaNet is not sent th
   assert.deepEqual(done.slice(1).map(x => x.ok), [true, false, false]);
   up.stop(); await m.close();
 });
+
+test('what Flood-Net set aside as noise is not called stored, and its refusals are found among the rest', async () => {
+  const m = await stub.start();
+  const { up } = rig(m);
+  const settled = [], sent = [], answers = [];
+  up.onSettled = (l) => settled.push(...l); up.onSent = (n) => sent.push(n);
+  up.api.rpc = async () => ({ status: 200, body: Object.assign({ accepted: 0, duplicates: 0, rejected: [] }, answers.shift()) });
+  up.load();
+  const add = (aid, src, raw) => up.addReading({ point: 'p', protocol: 'alert2', alert_id: aid, value_raw: raw || 5, ts: Date.now(), src, burst: [aid, 'k'] });
+  // Three through 900 and two through 901: three were set aside, so 900 is the noisy one, and the refused one is 901's second.
+  add(1, 900); add(2, 901); add(3, 900); add(4, 901); add(5, 900);
+  answers.push({ accepted: 1, held: 3, rejected: [{ i: 1, why: 'no' }] });
+  await up.flush();
+  assert.deepEqual(settled.map(x => [x.burst[0], x.held ? 'held' : x.ok ? 'stored' : 'refused']), [[1, 'held'], [2, 'stored'], [3, 'held'], [4, 'refused'], [5, 'held']]);
+  assert.deepEqual(sent, [{ stored: 1, had: 0, held: 3, refused: 1 }]);
+  assert.equal(up.status().held ?? up.st.held, 3);
+  // One reading by both relays is not held for the noisy one's sake.
+  const r = (alert_id, src) => ({ protocol: 'alert2', alert_id, value_raw: 5, src });
+  assert.deepEqual([...up.heldOnes([r(1, 900), r(1, 901), r(2, 900)], 1)], [2]);
+  // Two relays that would each fit: which is not known, so none is marked.
+  up.noisy = new Set();
+  assert.equal(up.heldOnes([r(1, 910), r(2, 911)], 1), null);
+  assert.deepEqual([...up.noisy], []);
+  assert.equal(up.heldOnes([{ protocol: 'alert', alert_id: 1, value_raw: 5 }], 0).size, 0);
+  up.stop?.(); m.server?.close?.(); m.close?.();
+});

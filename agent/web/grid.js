@@ -16,7 +16,11 @@
 // Loaded by web/index.html as the global TopGrid (web/board.js draws it), and
 // with require() by its test.
 //
-//   TopGrid.cells(status, { upd, newest, authed, receivers, burstT, now, ago, day, states })
+// The counts of Heard, Decoded, Stored, ALERT and ALERT2 (0.47) cover the same
+// stretch as the chart under them, Heard by kind, and come from the same answer
+// (win, web/kinds.js kindsNow): they go down as well as up.
+//
+//   TopGrid.cells(status, { win, upd, newest, authed, receivers, burstT, now, ago, day, states })
 //     → [{ k: its name, v: the big words, side: small words beside them, sub: the line under,
 //          st: 'ok' | 'warn' | 'bad' | '', tip, icon, cls,
 //          n: a count (the cell glows when it goes up), j: a stage of the journey (web/journey.js
@@ -28,7 +32,7 @@
   else root.TopGrid = factory();
 }(typeof self !== 'undefined' ? self : this, function () {
   const MIN = 60 * 1000;
-  const pct = (n, of) => (of > 0 ? Math.round(n / of * 100) + '% of them' : 'none yet');
+  const pct = (n, of) => (of > 0 ? Math.round(n / of * 100) + '% of readings' : 'none yet');
   const num = (n) => Number(n || 0).toLocaleString('en-AU');
 
   function floodNet(s, x) {
@@ -124,22 +128,30 @@
 
   function cells(s, x) {
     x = Object.assign({ now: Date.now(), ago: (ms) => Math.round(ms / 1000) + ' s ago', day: (t) => new Date(t).toDateString(), receivers: [] }, x);
-    const c = s.counts || {}, m = s.meganet || {}, all = c.readings || 0;
+    const w = x.win;
     const on = x.receivers.filter(d => d.state === 'running').length, of = x.receivers.length;
-    // A radio that hands over readings with no burst of its own still heard them.
-    const heard = (c.bursts || 0) + (c.loose || 0), dup = m.duplicates || 0;
+    const n = (k) => (w ? { v: num(w[k]), n: w[k] } : { v: '…', n: null, pulse: '' });
+    const text = w ? w.text : 'being counted', sent = w ? w.sentText : 'being counted';
+    const same = '\nIt covers the same time as Heard, by kind, and follows its 30 min, 6 h and 24 h buttons.';
+    const some = (k, words) => (w && w[k] ? num(w[k]) + ' ' + words : '');
     return [
-      { k: 'Heard', j: 1, v: num(heard), n: heard, icon: 'heard', pulse: x.burstT || 0, st: !of ? 'warn' : on === of ? 'ok' : 'warn',
-        side: 'bursts since the agent started', sub: !of ? 'no receivers found' : on + ' of ' + of + ' receiver' + (of === 1 ? '' : 's') + ' receiving',
-        tip: 'A burst\'s journey, 1 of 4: heard on the air. Every burst since the agent last started, and how many receivers are receiving now, of those this Pi has (each channel of a stick is one). The icon rings when a burst comes in.' },
-      { k: 'Decoded', j: 2, v: num(all), n: all, icon: 'decoded', side: 'readings since the agent started', sub: c.undecoded ? num(c.undecoded) + ' burst' + (c.undecoded === 1 ? '' : 's') + ' did not decode' : 'every burst decoded',
-        tip: 'A burst\'s journey, 2 of 4: decoded. Every reading that came out of a burst since the agent last started. One burst can carry several readings, and a repeat carries none that is new.' },
+      { k: 'Heard', j: 1, icon: 'heard', ...n('heard'), pulse: x.burstT || 0, st: !of ? 'warn' : on === of ? 'ok' : 'warn',
+        side: 'bursts ' + text, sub: !of ? 'no receivers found' : on + ' of ' + of + ' receiver' + (of === 1 ? '' : 's') + ' receiving',
+        tip: 'A burst\'s journey, 1 of 4: heard on the air. Every burst ' + text + ', and how many receivers are receiving now, of those this Pi has (each channel of a stick is one). The icon rings when a burst comes in.' + same },
+      { k: 'Decoded', j: 2, icon: 'decoded', ...n('readings'), side: 'readings ' + text, sub: !w ? '' : some('undecoded', 'burst' + (w.undecoded === 1 ? '' : 's') + ' did not decode') || (w.heard ? 'every burst decoded' : ''),
+        tip: 'A burst\'s journey, 2 of 4: decoded. Every reading that came out of a burst ' + text + '. One burst can carry several readings, and a repeat carries none that is new.'
+          + (w && w.broken ? '\nIn ' + num(w.broken) + ' of the bursts that did not decode, an ALERT2 packet arrived too broken to read.' : '') + same },
       waiting(s),
-      { k: 'Stored in Flood-Net', j: 4, v: num(m.accepted), n: Number(m.accepted) || 0, icon: 'floodnet', side: 'new to it since the agent started', sub: dup ? num(dup) + ' more it already had' : '',
-        tip: 'A burst\'s journey, 4 of 4: stored. Readings Flood-Net has taken from this Pi since the agent last started and did not already have. Those it already had, from another base station, are counted under it.' },
+      { k: 'Stored in Flood-Net', j: 4, icon: 'floodnet', ...n('stored'), side: 'new to it ' + sent, sub: [some('had', 'already there'), some('held', 'set aside'), some('refused', 'refused')].filter(Boolean).join(' · '),
+        tip: 'A burst\'s journey, 4 of 4: stored. Readings from this Pi that were new to Flood-Net ' + sent + '. Of the others it was sent:'
+          + '\nAlready there: this Pi heard the same reading on a second channel, or another base station sent it first.'
+          + '\nSet aside: Flood-Net keeps these apart as noise, because of the transmitter they came through.'
+          + '\nRefused: Flood-Net could not take them.' + same },
       floodNet(s, x),
-      { k: 'ALERT', v: num(c.alert), n: c.alert || 0, icon: 'alert', cls: 'i-alert', sub: pct(c.alert || 0, all), tip: 'Readings heard on legacy ALERT.' },
-      { k: 'ALERT2', v: num(c.alert2), n: c.alert2 || 0, icon: 'alert2', cls: 'i-alert2', sub: pct(c.alert2 || 0, all), tip: 'Readings heard on ALERT2.' },
+      { k: 'ALERT', icon: 'alert', cls: 'i-alert', ...n('alert'), side: text, sub: w ? [pct(w.alert, w.readings), some('twice', 'heard twice')].filter(Boolean).join(' · ') : '',
+        tip: 'Readings heard on legacy ALERT ' + text + '. Heard twice: the same reading, on a second channel as well.' + same },
+      { k: 'ALERT2', icon: 'alert2', cls: 'i-alert2', ...n('alert2'), side: text, sub: w ? [pct(w.alert2, w.readings), some('twice2', 'heard twice'), some('held', 'set aside as noise')].filter(Boolean).join(' · ') : '',
+        tip: 'Readings heard on ALERT2 ' + text + '. Heard twice: the same reading, on a second channel as well. Set aside as noise: Flood-Net keeps apart what comes through a transmitter it does not trust.' + same },
       version(s, x), thisPi(s, x), temperature(s), power(s), clock(s), location(s), also(s),
     ];
   }

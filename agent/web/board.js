@@ -17,6 +17,13 @@ const WF_LABEL_MODES = { names: 'Names', aids: 'Addresses', off: 'Off' };
 try { const m = localStorage.getItem('rpi-alert.wf-labels'); if (WF_LABEL_MODES[m]) S.wfLabels = m; } catch (_) {}
 if (!S.wfLabels) S.wfLabels = 'names';
 
+// An ALERT2 transmitter's or a repeater's name, without the letters its record ends in.
+function shortVia(n) { return String(n == null ? '' : n).replace(/\s*\(Rptr\)$/i, '').replace(/ AL$/, '').trim(); }
+
+// The station a reading is of; with none on record its address, and the ALERT2
+// transmitter it came through (short, so the name still fits the burst list).
+function nameOrVia(w) { return w.name || (w.a2Name ? w.aid + ' via ' + shortVia(w.a2Name) : 'address ' + w.aid); }
+
 // Who a burst was: its readings (each names its burst), and what the agent
 // said when it told the burst's outcome. → [{ aid, name, shared }]
 function burstWho(b) {
@@ -24,7 +31,7 @@ function burstWho(b) {
   for (const r of S.readings) {
     if (r.burstT !== b.t || (b.key && r.receiverKey && r.receiverKey !== b.key)) continue;
     out.set(String(r.alert_id), { aid: String(r.alert_id), name: r.station ? r.station.name : null, shared: r.shared || 0, value: r.eng != null ? r.eng : r.value_raw,
-      logo: r.station && r.station.logo || null, owner: r.station && r.station.owner || null, kind: r.kind || null, protocol: r.protocol || null });
+      logo: r.station && r.station.logo || null, owner: r.station && r.station.owner || null, kind: r.kind || null, protocol: r.protocol || null, a2Name: r.a2Name || null });
   }
   for (const h of b.heard || []) if (!out.has(h.aid)) out.set(h.aid, h);
   return [...out.values()];
@@ -40,8 +47,8 @@ function burstOwner(b) {
 // A burst's label in the chosen mode; null for nothing to say.
 function wfLabel(b, mode) {
   const who = burstWho(b);
-  if (!who.length) return b.read && b.read.copies ? '↻ a repeat' : null;
-  const one = (w) => mode === 'aids' ? w.aid : (w.name || 'address ' + w.aid) + (w.shared > 1 ? ' ?' : '');
+  if (!who.length) return b.read && (b.read.copies || b.read.a2repeats) ? '↻ a repeat' : null;
+  const one = (w) => mode === 'aids' ? w.aid : nameOrVia(w) + (w.shared > 1 ? ' ?' : '');
   return one(who[0]) + (who.length > 1 ? ' +' + (who.length - 1) : '');
 }
 
@@ -115,7 +122,7 @@ function wfHoverLines(row, hz, marks) {
     if (Math.abs(m.row - row) > (marks ? 1.6 : 3) || Math.abs(m.hz - hz) > 8000) continue;
     const who = burstWho(m.b);
     out.push('Burst ' + hhmmss(m.b.t) + ': ' + (who.length ? who.map(w => (w.name || 'address') + ' (' + w.aid + ')' + (w.shared > 1 ? ' — or another station with this address' : '')).join(', ')
-      : m.b.read && m.b.read.copies ? 'a repeat of a reading already heard' : m.b.read ? 'nothing read' : 'still being decoded')
+      : m.b.read && (m.b.read.copies || m.b.read.a2repeats) ? 'a repeat of a reading already heard' : m.b.read ? 'nothing read' : 'still being decoded')
       + (burstOffHz(m.b) != null ? ' · carrier ' + offText(burstOffHz(m.b)) + ' off the channel' : ''));
     if (out.length >= 3) break;
   }
@@ -177,7 +184,7 @@ function renderBoard() {
   if (!card || !h) return;
   const list = h.stations || [];
   const quiet = list.filter(s => s.quiet).length, day = list.filter(s => Date.now() - s.last < 24 * HOUR_MS).length;
-  $('#board-note').textContent = list.length ? '— ' + day + ' heard today' + (quiet ? ', ' + quiet + ' gone quiet' : '') : '';
+  $('#board-note').textContent = list.length ? '— ' + day + ' heard in the last 24 h' + (quiet ? ', ' + quiet + ' gone quiet' : '') : '';
   const shown = S.boardAll ? list : list.slice(0, 15);
   const body = $('#board-rows');
   if (!shown.length) { setHtml(body, '<tr class="none"><td colspan="7" class="dim">No station heard yet. Each one shows here once a reading comes from it, and is kept for a week.</td></tr>'); }
@@ -250,8 +257,8 @@ function renderExpected() {
       : ' — <span class="dim">sends on ' + esc(Channels.mhz(e.mhz * 1e6)) + ' MHz, never heard here</span>') + '</li>';
   setHtml(box, (silent.length ? '<div class="small dim">Heard this week, silent for a day or more</div><ul class="plain">' + silent.slice(0, 12).map(line).join('') + '</ul>' : '')
     + (never.length ? '<div class="small dim">Repeaters within 150 km that send on a frequency this Pi listens to</div><ul class="plain">' + never.slice(0, 12).map(line).join('') + '</ul>' : '')
-    + (!silent.length && !never.length ? '<p class="dim small">' + (h.near ? 'Nothing missing: every station heard this week was heard today, and every repeater near enough sending on these frequencies has been heard.'
-      : 'Every station heard this week was heard today. Give this Pi its location (This Pi → Location) and the repeaters near it are checked too.') + '</p>' : '')
+    + (!silent.length && !never.length ? '<p class="dim small">' + (h.near ? 'Nothing missing: every station heard this week was heard in the last 24 h, and every repeater near enough sending on these frequencies has been heard.'
+      : 'Every station heard this week was heard in the last 24 h. Give this Pi its location (This Pi → Location) and the repeaters near it are checked too.') + '</p>' : '')
     + '<p class="dim small">Flood-Net\'s register lists what repeaters and bases send on, not each field station\'s own frequency, so field stations show here only once they have been heard and then go quiet.</p>');
 }
 
@@ -265,7 +272,7 @@ function renderPaths() {
     if (Date.now() - s.last > 24 * HOUR_MS) continue;
     const p = s.paths && s.paths[0];
     if (!p) continue;
-    const label = p.how === 'direct' ? '→ this Pi' : p.how === 'unknown' ? 'not known (a frequency not in the register)'
+    const label = p.how === 'direct' ? '→ this Pi' : p.how === 'unknown' ? 'not known (a frequency not in Flood-Net\'s list)'
       : p.how === 'alert2' ? '→ ' + p.via.join(' → ') + ' → this Pi (ALERT2)'
       : p.how === 'maybe' ? '→ ' + p.via[0] + (p.guess ? ' ?' : '') + ' → this Pi, or straight' : '→ ' + p.via[0] + (p.guess ? ' ?' : '') + ' → this Pi';
     const g = groups.get(label) || groups.set(label, { label, how: p.how, names: [] }).get(label);
@@ -339,11 +346,13 @@ function flare(el, cls, html) {
 // The cells kept in place: built once, then only the words that change are
 // written, so a glow is not cut short by the next refresh. A cell is what
 // TopGrid.cells() gives.
-function gridCells(box, cells) {
+function gridCells(box, cells, of) {
   // Glow only for a change seen while watching: not after the browser tab was
   // hidden, nor when it comes back after a while away.
-  const now = Date.now(), fresh = !document.hidden && now - (Number(box.dataset.at) || 0) < 20000;
+  const now = Date.now(), fresh = !document.hidden && now - (Number(box.dataset.at) || 0) < 20000 && (box.dataset.of || '') === (of || '');
   box.dataset.at = now;
+  // of: the stretch the counts cover. Counts of another stretch are not news.
+  box.dataset.of = of || '';
   if (box.children.length !== cells.length) {
     box.innerHTML = cells.map(c => '<div class="stat" data-k="' + esc(c.k) + '"><div class="k"></div><span class="si"></span><div class="v"></div><div class="sub"></div></div>').join('');
   }
@@ -376,9 +385,10 @@ function renderGrid() {
   const box = $('#strip'), s = S.status;
   if (!box || !s) return;
   loadUpd(); checkNewest();
-  gridCells(box, TopGrid.cells(s, { upd: S.upd, newest: S.newest, authed: !!(s.auth && s.auth.authed), receivers: receivers().filter(d => d.kind !== 'gps'),
+  const win = typeof kindsNow === 'function' ? kindsNow() : null;
+  gridCells(box, TopGrid.cells(s, { win, upd: S.upd, newest: S.newest, authed: !!(s.auth && s.auth.authed), receivers: receivers().filter(d => d.kind !== 'gps'),
     burstT: S.bursts.length ? S.bursts[0].t : 0, now: Date.now(), ago, states: UPDATE_STATES,
-    day: (t) => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) }));
+    day: (t) => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) }), win ? win.text : '');
   waitingDots();
 }
 
@@ -429,12 +439,24 @@ function drawLogo(g, img, w, h, cy) {
   g.drawImage(img, (w - iw) / 2, cy - ih / 2, iw, ih);
 }
 
+// How fresh the names here are: Flood-Net's list, asked about once an hour whether it changed.
+function namesAge() {
+  const st = S.status && S.status.stations;
+  if (!st || !st.count) return '';
+  const n = st.count.toLocaleString('en-AU') + ' stations';
+  const at = t => new Date(t).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  if (!st.live) return ' · <span title="' + n + ', from the website\'s copy, which can be a week or more behind. This Pi keeps trying Flood-Net\'s database for the latest list.">names from the website\'s copy</span>';
+  const old = Date.now() - Date.parse(st.checkedAt || st.builtAt);
+  return ' · <span' + (old > 2 * 864e5 ? ' class="warn-t"' : '') + ' title="' + n + ', from Flood-Net\'s database, where the list last changed ' + esc(at(st.live)) + '. This Pi asks about once an hour whether it has changed, and keeps this list while it cannot ask.">names checked ' + ago(old) + '</span>';
+}
+
 function renderHours() {
   const card = $('#hrs'), box = $('#hrs-box'), h = S.heard;
   if (!card || !h || S.tab !== 'dash') return;
   const some = (h.stations || []).some(s => StationHours.total(s) > 0);
   card.hidden = !some;
   if (!some) return;
+  setHtml($('#hrs-names'), namesAge());
   HRS.logos = h.stations.some(s => logoFile(s) && StationHours.total(s) > 0);
   const L = hoursLayout(box), fit = Math.floor((L.H - HRS.head) / HRS.rowH), size = L.W + 'x' + L.H;
   if (HRS.from === h && HRS.size === size) return;
@@ -518,7 +540,7 @@ function burstFate(b) {
   if (o.shadows) return 'shadow';
   return 'nothing';
 }
-const FATE = [['read', 'read', '--ok'], ['repeat', 'a repeat', '--alert2'], ['shadow', 'a shadow', '--warn'], ['nothing', 'nothing read', '--bad']];
+const FATE = [['read', 'read', '--ok'], ['repeat', 'read, nothing new', '--dim'], ['shadow', 'a shadow', '--warn'], ['nothing', 'nothing read', '--bad']];
 
 function renderReadRate() {
   const box = $('#read-rate');
@@ -538,7 +560,7 @@ function renderReadRate() {
       + '<div class="rate-bar" title="' + esc(FATE.map(([k, w]) => o.n[k] + ' ' + w).join(', ') + ' — of ' + o.total + ' bursts in the last 30 min') + '">'
       + FATE.map(([k, , c]) => o.n[k] ? '<i style="width:' + pct(k).toFixed(1) + '%;background:var(' + c + ')"></i>' : '').join('') + '</div></div>';
   }).join('') + '<div class="legend small">' + FATE.map(([, w, c]) => '<span class="lg" style="--c: var(' + c + ')"><i></i>' + esc(w) + '</span>').join('') + '</div>'
-    + '<p class="dim small">Every burst in the last 30 min. A repeat is a reading heard a moment before, sent again by a repeater: decoded, nothing new. Nothing read: too weak, two at once, or a format this receiver is not set to.</p>'
+    + '<p class="dim small">Every burst in the last 30 min. Read, nothing new: a reading heard a moment before, sent again, or an ALERT2 packet with no reading in it. Nothing read: too weak, two at once, or a format this receiver is not set to.</p>'
     : '<p class="dim small">No bursts in the last 30 min.</p>');
 }
 

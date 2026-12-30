@@ -46,13 +46,23 @@ test('Flood-Net: the state, the last post and the name it posts as in one cell',
 });
 
 test('a burst\'s journey: heard, decoded, waiting and stored, each with its count', () => {
-  const s = status({ counts: { bursts: 40, loose: 2, undecoded: 3, readings: 51, alert: 30, alert2: 21 } });
-  assert.deepEqual(TopGrid.cells(s, ext()).filter(c => c.j).map(c => [c.k, c.j]), [['Heard', 1], ['Decoded', 2], ['Waiting to send', 3], ['Stored in Flood-Net', 4]]);
-  const h = cell(s, {}, 'Heard'), d = cell(s, {}, 'Decoded');
-  assert.deepEqual([h.v, h.sub, h.st], ['42', '2 of 2 receivers receiving', 'ok']);
+  // The counts are the chart's own, over its own stretch: not the status's, which run from the restart.
+  const s = status(), win = { text: 'in the last 30 min', sentText: 'in the last 30 min', heard: 1042, readings: 51, undecoded: 3, broken: 1, alert: 30, alert2: 21,
+    twice: 4, twice2: 0, stored: 30, had: 7, held: 12, refused: 0 };
+  assert.deepEqual(TopGrid.cells(s, ext({ win })).filter(c => c.j).map(c => [c.k, c.j]), [['Heard', 1], ['Decoded', 2], ['Waiting to send', 3], ['Stored in Flood-Net', 4]]);
+  const c = (k, w) => cell(s, { win: Object.assign({}, win, w) }, k), h = c('Heard'), d = c('Decoded'), a = c('ALERT'), a2 = c('ALERT2'), f = c('Stored in Flood-Net');
+  assert.deepEqual([h.v, h.side, h.sub, h.st], ['1,042', 'bursts in the last 30 min', '2 of 2 receivers receiving', 'ok']);
   assert.equal(cell(s, { receivers: [] }, 'Heard').st, 'warn');
   assert.deepEqual([d.v, d.sub], ['51', '3 bursts did not decode']);
-  assert.equal(cell(status({ meganet: Object.assign(status().meganet, { duplicates: 7 }) }), {}, 'Stored in Flood-Net').sub, '7 more it already had');
+  assert.match(d.tip, /1 of the bursts that did not decode, an ALERT2 packet/);
+  assert.deepEqual([c('Decoded', { undecoded: 1 }).sub, c('Decoded', { undecoded: 0 }).sub], ['1 burst did not decode', 'every burst decoded']);
+  assert.deepEqual([a.v, a.side, a.sub], ['30', 'in the last 30 min', '59% of readings · 4 heard twice']);
+  assert.deepEqual([a2.v, a2.sub], ['21', '41% of readings · 12 set aside as noise']);
+  assert.deepEqual([f.v, f.sub], ['30', '7 already there · 12 set aside']);
+  assert.equal(c('Stored in Flood-Net', { had: 0, held: 0, refused: 2 }).sub, '2 refused');
+  // Before the first answer: being counted, and nothing glows.
+  const none = cell(s, {}, 'Heard');
+  assert.deepEqual([none.v, none.n], ['…', null]);
 });
 
 test('Waiting to send: amber from 50, red from 500, and what waits for the clock', () => {

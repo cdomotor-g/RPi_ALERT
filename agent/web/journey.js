@@ -28,8 +28,9 @@ const Journey = (function () {
     if (fate === 'bad') return ['on', 'bad', 'none', 'none'];
     const s = b.send;
     if (!s || !s.q) return ['on', 'on', 'none', 'none'];
-    const done = (s.st || 0) + (s.rf || 0) >= s.q;
-    return ['on', 'on', 'on', !done ? 'off' : s.rf ? 'bad' : 'on'];
+    const done = (s.st || 0) + (s.rf || 0) + (s.hd || 0) >= s.q;
+    // Set aside as noise: Flood-Net has it, apart from the rest, so not stored.
+    return ['on', 'on', 'on', !done ? 'off' : s.rf ? 'bad' : s.st ? 'on' : 'none'];
   }
 
   // The same in words, for whoever points at the row.
@@ -40,9 +41,10 @@ const Journey = (function () {
     if (fate === 'a2' && !(b.send && b.send.q)) return 'Heard and decoded: ALERT2 with no new reading in it, so nothing to send';
     const s = b.send, n = s ? s.q : 0, r = (k) => k + (k === 1 ? ' reading' : ' readings');
     if (!n) return 'Heard and decoded; kept on this Pi, as sending to Flood-Net is off for it';
-    const st = s.st || 0, rf = s.rf || 0;
-    if (st + rf < n) return 'Heard, decoded, ' + (st ? st + ' of ' + r(n) + ' stored in Flood-Net, the rest waiting' : r(n) + ' waiting to be sent');
+    const st = s.st || 0, rf = s.rf || 0, hd = s.hd || 0;
+    if (st + rf + hd < n) return 'Heard, decoded, ' + (st ? st + ' of ' + r(n) + ' stored in Flood-Net, the rest waiting' : r(n) + ' waiting to be sent');
     if (rf) return 'Heard, decoded and sent: Flood-Net refused ' + (rf === n ? (n === 1 ? 'it' : 'them') : rf + ' of ' + r(n));
+    if (hd) return 'Heard, decoded and sent: Flood-Net set ' + (hd === n ? (n === 1 ? 'it' : 'them') : hd + ' of ' + r(n)) + ' aside as noise, because of the transmitter ' + (hd === 1 ? 'it' : 'they') + ' came through';
     return 'Heard, decoded, sent, and stored in Flood-Net' + (n > 1 ? ' (' + r(n) + ')' : '');
   }
 
@@ -236,8 +238,10 @@ if (typeof window !== 'undefined') (function () {
     });
     else if (kind === 'sent') then(b, async () => {
       const c = colourOf(b);
-      waitingDots(); hop(2, c); await pause(560);
-      if (!b.send.rf) lightCard(3, c);
+      waitingDots();
+      if (!b.send.st && !b.send.rf) return;       // all of it set aside as noise
+      hop(2, c); await pause(560);
+      if (b.send.st && !b.send.rf) lightCard(3, c);
     });
   };
   // On the Waiting card, a dot for each coloured burst that is waiting now.
