@@ -7,8 +7,12 @@
 //     in a burst's own colour as it reaches each.
 //   * On a wide screen each of the newest bursts has a track of its own, in the
 //     colour and the lane it keeps as it ages: from its row straight up to the Heard card,
-//     and down to its bars in Heard, by kind. The line between the waterfall and
-//     the list (drawLeaders in app.js) runs along the same lane.
+//     and down to its bars in Heard, by kind. Just under Heard it splits (0.49): a
+//     branch turns off to the ALERT or the ALERT2 card, whichever the burst was, once
+//     that is known. The line between the waterfall and the list (drawLeaders in
+//     app.js) runs along the same lane.
+//   * On a narrower screen, which has no tracks, the ALERT and ALERT2 cards have a dot
+//     at their foot for each of those bursts, in its colour.
 //
 // Journey (lights, words, pathOf …) has no page in it, so its test can
 // require() it; the drawing under it is the page's.
@@ -65,6 +69,27 @@ const Journey = (function () {
   // g: { foot: the card's foot }
   function up(x, y, g) { return [[x, y], [x, g.foot + 1]]; }
 
+  // Which of the two protocols a burst was: [], ['ALERT'], ['ALERT2'], or both in
+  // one burst. who: its readings (burstWho in board.js); read: what the agent said
+  // it came to. A repeat has no new reading but its protocol is known; a burst still
+  // decoding, or that did not decode, has none, and none is guessed.
+  function protos(who, read) {
+    const r = read || {}, has = (p) => (who || []).some(w => w.protocol === p);
+    const a1 = has('alert') || r.copies > 0, a2 = has('alert2') || r.a2repeats > 0 || !!(r.alert2 && r.decoded);
+    return [a1 && 'ALERT', a2 && 'ALERT2'].filter(Boolean);
+  }
+
+  // The branch off it, to a card on the left of Heard: up the lane, along the
+  // lane's own level under the cards, then up to its place at the card's foot. The
+  // lane nearest that card has the highest level and the place furthest from it, so
+  // the branches to one card never cross each other's ends.
+  // s: { cx } the card's middle; g: { foot, pitch }
+  const SPOT = 8;
+  function side(j, x, y, s, g) {
+    const by = g.foot + 10 + j * g.pitch, bx = s.cx + ((LANES - 1) / 2 - j) * SPOT;
+    return [[x, y], [x, by], [bx, by], [bx, g.foot + 1]];
+  }
+
   // Down to one bar: along the lane's own level under the cards, then to its
   // place over the bar. s: { cx, w, y } the bar's middle, width and top.
   function down(j, x, y, s, g) {
@@ -72,7 +97,7 @@ const Journey = (function () {
     return [[x, y], [x, by], [bx, by], [bx, s.y]];
   }
 
-  return { LANES, NAMES, lights, words, pathOf, up, down };
+  return { LANES, NAMES, lights, words, pathOf, protos, up, side, down };
 })();
 if (typeof module === 'object' && module.exports) module.exports = Journey;
 
@@ -81,7 +106,7 @@ if (typeof window !== 'undefined') (function () {
   const still = () => KIOSK || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cardOf = (k) => $1('#strip .stat[data-k="' + k + '"]');
   const CARDS = ['Heard', 'Decoded', 'Waiting to send', 'Stored in Flood-Net'];
-  const STRIP = 3;          // px between lanes where they run across, under the cards
+  const STRIP = 3;          // px between lanes where they run across, under the number cards and under the Radio card
   const T = { svg: null, dots: null, els: new Map(), next: new Map(), last: null };
 
   // Whether there is room for tracks: the Radio card right under the number
@@ -143,7 +168,10 @@ if (typeof window !== 'undefined') (function () {
     const w = String(document.documentElement.clientWidth), h = String(Math.ceil(K.bottom + sy));
     if (T.svg.getAttribute('width') !== w) T.svg.setAttribute('width', w);
     if (T.svg.getAttribute('height') !== h) T.svg.setAttribute('height', h);
-    const gu = { foot: H.bottom + sy + 1 }, gd = { top: D.bottom + sy, pitch: STRIP };
+    // The two protocols' cards, where they stand beside Heard in its row.
+    const sides = {};
+    for (const p of ['ALERT', 'ALERT2']) { const q = cardOf(p), Q = q && q.getBoundingClientRect(); if (Q && Math.abs(Q.top - H.top) < 2) sides[p] = { cx: Math.round(Q.left + Q.width / 2) }; }
+    const gu = { foot: H.bottom + sy + 1, pitch: STRIP }, gd = { top: D.bottom + sy, pitch: STRIP };
     const seen = new Set();
     for (const r of rows) {
       const k = CloseUp.key(r.b), x = window.laneX(laneRight, r.lane);
@@ -158,7 +186,8 @@ if (typeof window !== 'undefined') (function () {
       }
       seen.add(k);
       if (g.dataset.li !== r.li) g.dataset.li = r.li;
-      g._ways = [Journey.up(x, r.y, gu)];
+      g._sides = Journey.protos(burstWho(r.b), r.b.read).filter(p => sides[p]).map(p => Journey.side(r.lane, x, r.y, sides[p], gu));
+      g._ways = [Journey.up(x, r.y, gu)].concat(g._sides);
       shape(g, 'up', g._ways);
       const down = r.fate === 'wait' || typeof kindsSpots !== 'function' ? [] : kindsSpots(r.b, r.fate, r.hz).map(s => Journey.down(r.lane, x, r.y, s, gd));
       g._downs = down;
@@ -231,7 +260,7 @@ if (typeof window !== 'undefined') (function () {
     else if (kind === 'decoded' && !stops) then(b, async () => {
       renderCharts(true);
       const c = colourOf(b), g = track();
-      if (g) for (const p of g._downs) ride(p, c, 950);
+      if (g) { for (const p of g._downs) ride(p, c, 950); for (const p of g._sides) ride(p.slice(1), c, 800); }
       hop(0, c, g); await pause(560); lightCard(1, c); await pause(250);
       if (!b.send || !b.send.q) return;
       hop(1, c); await pause(560); lightCard(2, c); waitingDots(); await pause(250);
@@ -244,14 +273,20 @@ if (typeof window !== 'undefined') (function () {
       if (b.send.st && !b.send.rf) lightCard(3, c);
     });
   };
-  // On the Waiting card, a dot for each coloured burst that is waiting now.
+  // On the Waiting card, a dot for each coloured burst that is waiting now; with no
+  // tracks to branch, one on ALERT or ALERT2 for each that was that.
   function waitingDots() {
-    const el = cardOf('Waiting to send');
+    const coloured = S.leadCols ? S.bursts.slice(0, 60).filter(b => S.leadCols.has(CloseUp.key(b))) : [];
+    dotsOn('Waiting to send', coloured.filter(b => b.send && (b.send.st || 0) + (b.send.rf || 0) < b.send.q));
+    const of = window.tracksOn() ? [] : coloured.map(b => [b, Journey.protos(burstWho(b), b.read)]);
+    for (const p of ['ALERT', 'ALERT2']) dotsOn(p, of.filter(x => x[1].includes(p)).map(x => x[0]));
+  }
+  function dotsOn(k, bursts) {
+    const el = cardOf(k);
     if (!el) return;
     let r = el.querySelector(':scope > .jrest');
     if (!r) { r = document.createElement('span'); r.className = 'jrest'; r.setAttribute('aria-hidden', 'true'); el.appendChild(r); }
-    const w = S.leadCols ? S.bursts.slice(0, 60).filter(b => b.send && (b.send.st || 0) + (b.send.rf || 0) < b.send.q && S.leadCols.has(CloseUp.key(b))) : [];
-    setHtml(r, w.slice(0, Journey.LANES).map(b => '<i style="--c:' + colourOf(b) + '"></i>').join(''));
+    setHtml(r, bursts.slice(0, Journey.LANES).map(b => '<i style="--c:' + colourOf(b) + '"></i>').join(''));
   }
   window.waitingDots = waitingDots;
 })();

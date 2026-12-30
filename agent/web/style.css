@@ -488,11 +488,11 @@ html.kiosk .reload-note { display: none; }
 .wfz-side { padding-left: 28px; }
 
 /* The bursts' tracks (0.46, web/journey.js): lanes beside the waterfall, up to
-   the Heard card right over them (.strip below), and a strip under the cards for
-   them to run across in. */
+   the Heard card right over them (.strip below), and a strip over the Radio card
+   and one under it for them to run across in: to ALERT or ALERT2, and to the bars. */
 .tracks .wfz { grid-template-columns: minmax(0, 1fr) 520px; } .tracks .wfz-side { padding-left: 48px; }
 @media (min-width: 2000px) { .tracks .wfz { grid-template-columns: minmax(0, 1fr) 500px; } .tracks .wfz-side { padding-left: 57px; } }
-.tracks .duo { margin-top: 8px; } .tracks .kinds-card { margin-top: 38px; }
+.tracks .duo { margin-top: 30px; } .tracks .kinds-card { margin-top: 38px; }
 .tracks .kinds-card .card-head > *, .tracks #radio > .card-head > * { position: relative; z-index: 3; background: var(--panel); box-shadow: 4px 0 0 var(--panel), -4px 0 0 var(--panel); }
 .tracks .kinds-card .card-head { width: 100%; }
 #tracks, #track-dots { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
@@ -542,6 +542,10 @@ html.kiosk .reload-note { display: none; }
 /* The bursts waiting now, a dot each in its colour. */
 .stat .jrest { position: absolute; right: 14px; bottom: 9px; display: flex; gap: 3px; }
 .stat .jrest i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+/* The newest bursts by protocol, along the card's foot, where there are no tracks to branch (0.49). */
+.stat.i-alert .jrest, .stat.i-alert2 .jrest { right: auto; left: 12px; bottom: 2px; }
+.stat.i-alert .jrest i, .stat.i-alert2 .jrest i { width: 6px; height: 6px; }
+html:not(.tracks) .stat.i-alert, html:not(.tracks) .stat.i-alert2 { padding-bottom: 12px; }
 /* The four corner cells are rounded like the panel; which ones they are goes by the columns.
    Seven across: ALERT and ALERT2 (cells 6 and 7) stand first in their row, so the journey is over the
    bursts' tracks. With fewer columns the journey comes first, and is not cut in two. */

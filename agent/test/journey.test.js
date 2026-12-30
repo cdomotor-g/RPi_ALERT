@@ -56,3 +56,37 @@ test('the Heard card is over all ten lanes at every width that has tracks', () =
 test('a path is rounded at its corners and drops points that repeat', () => {
   assert.equal(J.pathOf([[0, 0], [0, 20], [0, 20], [30, 20]], 5), 'M0 0 L0 15 Q0 20 5 20 L30 20');
 });
+
+test('which protocol a burst was, and none guessed', () => {
+  assert.deepEqual(J.protos([{ protocol: 'alert' }], { decoded: 1 }), ['ALERT']);
+  assert.deepEqual(J.protos([{ protocol: 'alert2' }], { decoded: 1, alert2: 1 }), ['ALERT2']);
+  assert.deepEqual(J.protos([{ protocol: 'alert' }, { protocol: 'alert2' }], null), ['ALERT', 'ALERT2'], 'both in one burst');
+  assert.deepEqual(J.protos([], { decoded: 1, copies: 2 }), ['ALERT'], 'a repeat');
+  assert.deepEqual(J.protos([], { decoded: 1, a2repeats: 1 }), ['ALERT2']);
+  assert.deepEqual(J.protos([], { decoded: 1, alert2: 1 }), ['ALERT2'], 'a frame with no reading in it');
+  assert.deepEqual(J.protos([], null), [], 'still decoding');
+  assert.deepEqual(J.protos([], { decoded: 0 }), [], 'did not decode');
+  assert.deepEqual(J.protos([], { decoded: 0, shadows: 1 }), []);
+  assert.deepEqual(J.protos([{ protocol: null }], { decoded: 1 }), [], 'a reading that does not say');
+});
+
+test('the branch turns off under Heard and ends in its own place on the card', () => {
+  const g = { foot: 227, pitch: 3 }, card = { cx: 145 }, X = (j) => 570 + j * 3.5, all = [];
+  for (let j = 0; j < J.LANES; j++) {
+    const w = J.side(j, X(j), 500, card, g), up = J.up(X(j), 500, g);
+    assert.deepEqual(w[0], up[0], 'from the same place as the way up');
+    assert.equal(w[1][0], up[1][0], 'along it');
+    assert.ok(w[1][1] > up[1][1], 'and off it before the card');
+    assert.equal(w[3][1], up[1][1], 'to a card in the same row');
+    all.push(w);
+  }
+  for (let j = 1; j < J.LANES; j++) {
+    assert.equal(all[j][1][1] - all[j - 1][1][1], 3, 'a level each');
+    assert.equal(all[j - 1][3][0] - all[j][3][0], 8, 'a place each, the lower the further, so none crosses another on its way up');
+  }
+  const last = all[J.LANES - 1];
+  assert.ok(last[3][0] > card.cx - 60 && all[0][3][0] < card.cx + 60, 'inside the narrowest card');
+  // The strip over the Radio card has room for every level: main's own 12 px and .tracks .duo's.
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../web/style.css'), 'utf8');
+  assert.ok(12 + Number(css.match(/\.tracks \.duo \{ margin-top: (\d+)px/)[1]) > last[1][1] - g.foot);
+});
