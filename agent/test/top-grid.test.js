@@ -20,7 +20,7 @@ const cell = (s, x, k) => TopGrid.cells(s, ext(x)).find(c => c.k === k);
 
 test('fourteen cells, in the same places whatever the state', () => {
   // The first four are a burst's journey, one stage after the other.
-  const names = ['Heard', 'Decoded', 'Waiting to send', 'Stored in Flood-Net', 'Flood-Net', 'ALERT', 'ALERT2',
+  const names = ['Heard', 'Decoded', 'Waiting to send', 'Stored in Flood-Net', 'Station list', 'ALERT', 'ALERT2',
     'Version', 'This Pi', 'Temperature', 'Power', 'Clock', 'Location', 'Also'];
   assert.deepEqual(TopGrid.cells(status(), ext()).map(c => c.k), names);
   // An agent that has barely started: no counts, no temperature, no location.
@@ -31,18 +31,42 @@ test('fourteen cells, in the same places whatever the state', () => {
   for (const c of TopGrid.cells(status(), ext())) assert.ok(c.n != null || c.pulse != null || c.turn != null, c.k + ' is animated');
 });
 
-test('Flood-Net: the state, the last post and the name it posts as in one cell', () => {
-  const c = cell(status(), {}, 'Flood-Net');
-  assert.deepEqual([c.v, c.side, c.sub, c.st], ['Sending', 'last post 6 s ago', 'as “Test base”', 'ok']);
-  const m = (o) => cell(status({ meganet: Object.assign(status().meganet, o) }), {}, 'Flood-Net');
+test('Stored in Flood-Net: the count, and at its foot how the sending goes and the last post', () => {
+  const win = { text: 'in the last 30 min', sentText: 'in the last 30 min', stored: 30, had: 7, held: 0, refused: 0 };
+  const m = (o, r) => cell(status(Object.assign({ meganet: Object.assign(status().meganet, o) }, r)), { win }, 'Stored in Flood-Net'), c = m({});
+  assert.deepEqual([c.v, c.side, c.now, c.sub, c.st], ['30', 'new to it in the last 30 min', 'Sending', 'last post 6 s ago · 7 already there', 'ok']);
+  assert.match(c.tip, /posts as “Test base”/);
   assert.equal(m({ lastOkAt: NOW - 45 * 60000 }).st, 'warn');
-  assert.deepEqual([m({ tokenRefused: true }).v, m({ tokenRefused: true }).st], ['Refused', 'bad']);
-  assert.equal(m({ enabled: false }).v, 'Off');
-  assert.equal(m({ tokenSet: false }).v, 'No token');
+  assert.deepEqual([m({ tokenRefused: true }).now, m({ tokenRefused: true }).st, m({ tokenRefused: true }).v], ['Not sending', 'bad', '30']);
+  assert.match(m({ tokenRefused: true }).sub, /^the token was refused/);
+  assert.match(m({ enabled: false }).sub, /^switched off/);
+  assert.equal(m({ tokenSet: false }).now, 'No token');
   const r = m({ lastError: 'could not reach it' });
-  assert.equal(r.v, 'Retrying');
+  assert.equal(r.now, 'Retrying');
   assert.match(r.tip, /could not reach it/);
-  assert.match(cell(status({ tokenRequest: { state: 'pending', code: 'AB12' } }), {}, 'Flood-Net').sub, /AB12/);
+  assert.match(m({}, { tokenRequest: { state: 'pending', code: 'AB12' } }).sub, /^code AB12/);
+});
+
+test('Station list: how the last try at it went, and when', () => {
+  const at = (min) => new Date(NOW + min * 60000).toISOString(), t = (min) => 'T' + min;
+  const c = (o) => cell(status({ stations: Object.assign({ count: 4954, live: 'x', builtAt: at(-90), checkedAt: at(-90), error: null, busy: false, nextAt: at(5), last: { at: at(-90), what: 'download', ok: true } }, o) }),
+    { at: (v) => t(Math.round((v - NOW) / 60000)) }, 'Station list');
+  assert.deepEqual([c().v, c().side, c().sub, c().st], ['Downloaded', 'T-90', '4,954 stations · checked every hour', 'ok']);
+  // An hourly check that found nothing new: neither a fault nor a new download.
+  const same = c({ last: { at: at(-12), what: 'check', ok: true } });
+  assert.deepEqual([same.v, same.side, same.sub, same.st], ['Downloaded', 'T-90', '4,954 stations · checked 720 s ago, no change', 'ok']);
+  assert.match(same.tip, /Last try: T-12, nothing new, so nothing to download\./);
+  assert.match(c({ last: null }).sub, /not checked since the restart/);
+  // Failed: when, the next try, and that the last good list is still in use.
+  const bad = c({ last: { at: at(-3), what: 'check', ok: false, error: 'HTTP 503' } });
+  assert.deepEqual([bad.v, bad.side, bad.sub, bad.st], ['Failed', 'T-3 · next try T5', 'could not reach Flood-Net · using the list from T-90', 'warn']);
+  assert.match(bad.tip, /HTTP 503/);
+  assert.match(c({ last: { at: at(-3), what: 'download', ok: false } }).sub, /^the download broke off/);
+  assert.equal(c({ builtAt: at(-3 * 1440), last: { at: at(-3), what: 'check', ok: false } }).st, 'bad', 'the list is getting old');
+  const none = c({ count: 0, live: null, builtAt: null, last: { at: at(-3), what: 'check', ok: false } });
+  assert.deepEqual([none.st, /no list yet/.test(none.sub)], ['bad', true]);
+  assert.equal(c({ busy: true }).v, 'Downloading');
+  assert.deepEqual([c({ live: null, last: { at: at(-90), what: 'copy', ok: true } }).v, c({ count: 0, last: null }).v], ['Older copy', 'Not yet']);
 });
 
 test('a burst\'s journey: heard, decoded, waiting and stored, each with its count', () => {
@@ -58,8 +82,8 @@ test('a burst\'s journey: heard, decoded, waiting and stored, each with its coun
   assert.deepEqual([c('Decoded', { undecoded: 1 }).sub, c('Decoded', { undecoded: 0 }).sub], ['1 burst did not decode', 'every burst decoded']);
   assert.deepEqual([a.v, a.side, a.sub], ['30', 'in the last 30 min', '59% of readings · 4 heard twice']);
   assert.deepEqual([a2.v, a2.sub], ['21', '41% of readings · 12 set aside as noise']);
-  assert.deepEqual([f.v, f.sub], ['30', '7 already there · 12 set aside']);
-  assert.equal(c('Stored in Flood-Net', { had: 0, held: 0, refused: 2 }).sub, '2 refused');
+  assert.deepEqual([f.v, f.sub], ['30', 'last post 6 s ago · 7 already there · 12 set aside']);
+  assert.equal(c('Stored in Flood-Net', { had: 0, held: 0, refused: 2 }).sub, 'last post 6 s ago · 2 refused');
   // Before the first answer: being counted, and nothing glows.
   const none = cell(s, {}, 'Heard');
   assert.deepEqual([none.v, none.n], ['…', null]);

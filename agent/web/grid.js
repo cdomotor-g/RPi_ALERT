@@ -6,8 +6,9 @@
 //   a burst's journey (0.46), one stage after the other, side by side:  Heard
 //     (the bursts, and the receivers that hear them) · Decoded (the readings
 //     that came out) · Waiting to send · Stored in Flood-Net
-//   where they go and what they are:  Flood-Net (its state, the last post, the
-//     name it posts as) · ALERT · ALERT2, which style.css puts before Heard where
+//     (with how the sending is going, and the last post)
+//   what they are and where the names come from:  Station list (how the last
+//     download of it went, and when) · ALERT · ALERT2, which style.css puts before Heard where
 //     the grid is seven across, so Heard is right over the bursts' tracks
 //   how this base station is doing:  Version (the release, its date, whether a
 //     newer one is out, how updates arrive, how the last one went) · This Pi ·
@@ -20,9 +21,9 @@
 // stretch as the chart under them, Heard by kind, and come from the same answer
 // (win, web/kinds.js kindsNow): they go down as well as up.
 //
-//   TopGrid.cells(status, { win, upd, newest, authed, receivers, burstT, now, ago, day, states })
+//   TopGrid.cells(status, { win, upd, newest, authed, receivers, burstT, now, ago, day, at, states })
 //     → [{ k: its name, v: the big words, side: small words beside them, sub: the line under,
-//          st: 'ok' | 'warn' | 'bad' | '', tip, icon, cls,
+//          now: a word or two in the state's colour, at the start of sub, st: 'ok' | 'warn' | 'bad' | '', tip, icon, cls,
 //          n: a count (the cell glows when it goes up), j: a stage of the journey (web/journey.js
 //          lights it, in the burst's own colour, so it does not glow by itself as well),
 //          pulse: (the icon rings when this changes; 'minute': once a minute too), turn: (the icon turns over when this goes down) }]
@@ -35,19 +36,34 @@
   const pct = (n, of) => (of > 0 ? Math.round(n / of * 100) + '% of readings' : 'none yet');
   const num = (n) => Number(n || 0).toLocaleString('en-AU');
 
-  function floodNet(s, x) {
+  // How the sending is going, for the foot of the Stored card: its colour, a
+  // word or two, and what goes with them.
+  function sending(s, x) {
     const m = s.meganet || {}, tr = s.tokenRequest || {};
-    const since = m.lastOkAt ? x.now - m.lastOkAt : null, late = since != null && since > 30 * MIN;
-    const c = { k: 'Flood-Net', icon: 'send', pulse: m.lastOkAt || 0,
-      sub: m.label ? 'as “' + m.label + '”' : '', side: m.lastOkAt ? 'last post ' + x.ago(since) : 'nothing posted yet',
-      tip: 'Whether readings are reaching Flood-Net, the name this Pi posts as, and when Flood-Net last took a post.' };
-    if (tr.state === 'pending') Object.assign(c, { v: 'Waiting', st: 'warn', side: 'for approval', sub: 'code ' + tr.code });
-    else if (!m.tokenSet) Object.assign(c, { v: 'No token', st: 'warn', sub: c.sub || 'readings are kept here until one is set' });
-    else if (m.tokenRefused) Object.assign(c, { v: 'Refused', st: 'bad', sub: 'the token was refused' });
-    else if (!m.enabled) Object.assign(c, { v: 'Off', st: 'warn', sub: 'sending is switched off' });
-    else if (m.lastError) Object.assign(c, { v: 'Retrying', st: 'warn' });
-    else Object.assign(c, { v: 'Sending', st: late ? 'warn' : 'ok' });
-    if (m.lastError) c.tip += '\nLast error: ' + m.lastError;
+    const since = m.lastOkAt ? x.now - m.lastOkAt : null, post = since != null ? 'last post ' + x.ago(since) : 'nothing posted yet';
+    const [st, now, rest] = tr.state === 'pending' ? ['warn', 'Waiting for approval', 'code ' + tr.code]
+      : !m.tokenSet ? ['warn', 'No token', 'readings are kept here'] : m.tokenRefused ? ['bad', 'Not sending', 'the token was refused']
+      : !m.enabled ? ['warn', 'Not sending', 'switched off'] : m.lastError ? ['warn', 'Retrying', post] : [since > 30 * MIN ? 'warn' : 'ok', 'Sending', post];
+    return { st, now, rest, tip: '\nSending: ' + now.toLowerCase() + ', ' + rest + '.' + (m.label ? '\nThis Pi posts as \u201c' + m.label + '\u201d.' : '') + (m.lastError ? '\nLast error: ' + m.lastError : '') };
+  }
+
+  // The list of stations and ALERT2 IDs the names come from (lib/stations.js):
+  // how the last try at it went, and when. An hourly check that finds nothing
+  // new leaves the download's own time standing, and is said under it.
+  function stationList(s, x) {
+    const g = s.stations || {}, t = g.last, ms = (v) => (v ? Date.parse(v) : 0), n = g.count || 0, got = ms(g.builtAt), next = ms(g.nextAt), old = x.now - got > 48 * 60 * MIN;
+    const many = num(n) + ' stations', c = { k: 'Station list', icon: 'list', pulse: t ? t.at : 0,
+      tip: 'The list of stations and ALERT2 IDs that the names on this page come from. This Pi asks Flood-Net about once an hour whether it has changed, downloads it when it has, and at least once a day.' };
+    if (g.busy) Object.assign(c, { v: 'Downloading', side: 'under way now', sub: n ? many + ' held until it is in' : 'the first one', st: 'ok' });
+    else if (t && !t.ok) Object.assign(c, { v: 'Failed', st: n && !old ? 'warn' : 'bad', side: x.at(ms(t.at)) + (next > x.now ? ' · next try ' + x.at(next) : ''),
+      sub: (t.what === 'download' ? 'the download broke off' : 'could not reach Flood-Net') + ' · ' + (n ? 'using the list from ' + x.at(got) : 'no list yet, so no names') });
+    else if (!n) Object.assign(c, { v: 'Not yet', side: 'none downloaded', sub: 'stations show as numbers until it is', st: 'warn' });
+    else if (!g.live) Object.assign(c, { v: 'Older copy', side: x.at(got), sub: many + ' from the website · could not reach Flood-Net', st: 'warn' });
+    else Object.assign(c, { v: 'Downloaded', side: x.at(got), st: old ? 'warn' : 'ok',
+      sub: many + ' · ' + (!t ? 'not checked since the restart' : ms(t.at) - got < MIN ? 'checked every hour' : 'checked ' + x.ago(x.now - ms(t.at)) + ', no change') });
+    if (n) c.tip += '\nIn use: ' + many + (g.live ? ', from Flood-Net\'s database, downloaded ' + x.at(got) + '.' : ', from the website\'s copy, which can be a week or more behind.');
+    if (t) c.tip += '\nLast try: ' + x.at(ms(t.at)) + ', ' + (!t.ok ? 'failed' + (t.error ? ' (' + t.error + ')' : '') : t.what === 'check' ? 'nothing new, so nothing to download' : 'downloaded') + '.';
+    if (next > x.now) c.tip += '\nNext try: ' + x.at(next) + '.';
     return c;
   }
 
@@ -127,8 +143,8 @@
   }
 
   function cells(s, x) {
-    x = Object.assign({ now: Date.now(), ago: (ms) => Math.round(ms / 1000) + ' s ago', day: (t) => new Date(t).toDateString(), receivers: [] }, x);
-    const w = x.win;
+    x = Object.assign({ now: Date.now(), ago: (ms) => Math.round(ms / 1000) + ' s ago', day: (t) => new Date(t).toDateString(), at: (t) => new Date(t).toISOString().slice(0, 16), receivers: [] }, x);
+    const w = x.win, out = sending(s, x);
     const on = x.receivers.filter(d => d.state === 'running').length, of = x.receivers.length;
     const n = (k) => (w ? { v: num(w[k]), n: w[k] } : { v: '…', n: null, pulse: '' });
     const text = w ? w.text : 'being counted', sent = w ? w.sentText : 'being counted';
@@ -142,12 +158,13 @@
         tip: 'A burst\'s journey, 2 of 4: decoded. Every reading that came out of a burst ' + text + '. One burst can carry several readings, and a repeat carries none that is new.'
           + (w && w.broken ? '\nIn ' + num(w.broken) + ' of the bursts that did not decode, an ALERT2 packet arrived too broken to read.' : '') + same },
       waiting(s),
-      { k: 'Stored in Flood-Net', j: 4, icon: 'floodnet', ...n('stored'), side: 'new to it ' + sent, sub: [some('had', 'already there'), some('held', 'set aside'), some('refused', 'refused')].filter(Boolean).join(' · '),
+      { k: 'Stored in Flood-Net', j: 4, icon: 'floodnet', ...n('stored'), pulse: (s.meganet && s.meganet.lastOkAt) || 0, st: out.st, side: 'new to it ' + sent, now: out.now,
+        sub: [out.rest, some('had', 'already there'), some('held', 'set aside'), some('refused', 'refused')].filter(Boolean).join(' · '),
         tip: 'A burst\'s journey, 4 of 4: stored. Readings from this Pi that were new to Flood-Net ' + sent + '. Of the others it was sent:'
           + '\nAlready there: this Pi heard the same reading on a second channel, or another base station sent it first.'
           + '\nSet aside: Flood-Net keeps these apart as noise, because of the transmitter they came through.'
-          + '\nRefused: Flood-Net could not take them.' + same },
-      floodNet(s, x),
+          + '\nRefused: Flood-Net could not take them.' + same + out.tip },
+      stationList(s, x),
       { k: 'ALERT', icon: 'alert', cls: 'i-alert', ...n('alert'), side: text, sub: w ? [pct(w.alert, w.readings), some('twice', 'heard twice')].filter(Boolean).join(' · ') : '',
         tip: 'Readings heard on legacy ALERT ' + text + '. Heard twice: the same reading, on a second channel as well.' + same },
       { k: 'ALERT2', icon: 'alert2', cls: 'i-alert2', ...n('alert2'), side: text, sub: w ? [pct(w.alert2, w.readings), some('twice2', 'heard twice'), some('held', 'set aside as noise')].filter(Boolean).join(' · ') : '',

@@ -144,6 +144,9 @@ class Stations {
     this.error = '';
     this.timer = null;
     this.checkedAt = 0;    // when the database last answered, changed or not
+    this.last = null;      // the last look: { at, what: 'check' | 'download' | 'copy', ok, error }
+    this.busy = false;     // the register is coming down now
+    this.nextAt = 0;
     this.fails = 0;
     this.warnedAt = 0;
     this.running = null;
@@ -173,6 +176,7 @@ class Stations {
   later(ms) {
     clearTimeout(this.timer);
     if (this.stopped) return;
+    this.nextAt = Date.now() + ms;
     this.timer = setTimeout(() => this.refresh(), ms);
     this.timer.unref?.();
   }
@@ -224,23 +228,28 @@ class Stations {
     const m = this.getMeganet();
     if (!m || !m.apikey) return false;
     const headers = { apikey: m.apikey, 'Accept-Profile': m.schema || 'meganet' };
+    let what = 'check';
     for (const e of m.endpoints || []) {
       const ep = String(e).replace(/\/+$/, '');
       try {
+        what = 'check';
         // Asked for first: an edit landing between the two reads is then fetched again, never missed.
         const row = (await this.getJson(ep + '/stations_doc_cache?select=built_at&limit=1', headers, 30000))[0];
         const live = row && typeof row.built_at === 'string' ? row.built_at : '';
         if (!live) throw new Error('it does not say when the register changed');
         await this.fetchSlots();
         if (whole || !(this.index && this.index.live === live && Date.now() - this.fetchedAt < REFRESH_MS)) {
+          what = 'download'; this.busy = true;
           const idx = buildIndex(await this.getJson(ep + '/rpc/stations_doc', headers, 180000), await this.slsOwners(urls));
           idx.live = live;
           this.keep(idx, 'the database, changed ' + live);
         }
         this.checkedAt = Date.now(); this.error = '';
+        this.last = { at: this.checkedAt, what, ok: true };
         return true;
-      } catch (err) { this.error = ep + ': ' + err.message; }
+      } catch (err) { this.error = ep + ': ' + err.message; } finally { this.busy = false; }
     }
+    this.last = { at: Date.now(), what, ok: false, error: this.error };
     return false;
   }
 
@@ -250,7 +259,9 @@ class Stations {
       try {
         const idx = buildIndex(await this.getJson(url, null, 60000), await this.slsOwners(urls));
         await this.fetchSlots();
-        return this.keep(idx, url);
+        this.keep(idx, url);
+        this.last = { at: Date.now(), what: 'copy', ok: true };
+        return;
       } catch (e) { this.error = url + ': ' + e.message; }
     }
   }
@@ -356,11 +367,13 @@ class Stations {
   }
 
   // `live` is when the database's register last changed (null: the website's
-  // copy is in use), `checkedAt` when the database last said so.
+  // copy is in use), `checkedAt` when the database last said so. `last` is how the
+  // last look went: a check that found nothing new, a download, or the website's copy.
   status() {
     const iso = t => t ? new Date(t).toISOString() : null;
     return { count: this.index ? this.index.count : 0, builtAt: this.index ? this.index.builtAt : null,
-      live: this.index ? this.index.live || null : null, checkedAt: iso(this.checkedAt), error: this.error || null };
+      live: this.index ? this.index.live || null : null, checkedAt: iso(this.checkedAt), error: this.error || null,
+      last: this.last ? Object.assign({}, this.last, { at: iso(this.last.at) }) : null, busy: this.busy, nextAt: iso(this.nextAt) };
   }
 }
 

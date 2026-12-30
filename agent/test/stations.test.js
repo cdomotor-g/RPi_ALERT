@@ -69,7 +69,7 @@ test('an ALERT2 transmitter by its ID: the station that has it, else the slot sh
 
 // The database (what PostgREST answers) and the website beside it.
 async function sources(t) {
-  const db = { built: '2026-12-30T01:00:00+00:00', doc: DOC, down: false }, web = { doc: { stations: DOC.stations.slice(0, 2) }, down: false }, asked = [];
+  const db = { built: '2026-12-30T01:00:00+00:00', doc: DOC, down: false, cut: false }, web = { doc: { stations: DOC.stations.slice(0, 2) }, down: false }, asked = [];
   const server = http.createServer((req, res) => {
     const u = req.url.split('?')[0], send = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
     asked.push(u.split('/').pop());
@@ -77,7 +77,7 @@ async function sources(t) {
       if (db.down) return send(503, {});
       if (req.headers.apikey !== 'public' || req.headers['accept-profile'] !== 'meganet') return send(401, {});
       if (u.endsWith('/stations_doc_cache')) return send(200, [{ built_at: db.built }]);
-      if (u.endsWith('/rpc/stations_doc')) return send(200, db.doc);
+      if (u.endsWith('/rpc/stations_doc')) return db.cut ? send(500, {}) : send(200, db.doc);
       if (u.endsWith('/tdma_slot')) return send(200, [{ alert2_id: 700, site: 'Sheet Hill', station_id: null }]);
     }
     if (u === '/stations.json' && !web.down) return send(200, web.doc);
@@ -155,4 +155,26 @@ test('it looks about every hour, spread out, sooner after a failure; and with no
   const off = make({ getUrls: () => [] });
   await off.refresh();
   assert.deepEqual(asked, []);
+});
+
+test('how the last look went: a download, a check with nothing new, a failure, the website\'s copy', async (t) => {
+  const { db, make } = await sources(t), s = make(), last = () => { const l = s.status().last; return [l.what, l.ok]; };
+  assert.equal(s.status().last, null);
+  await s.refresh();
+  assert.deepEqual(last(), ['download', true]);
+  const got = s.status().builtAt;
+  await s.refresh();
+  assert.deepEqual([last(), s.status().builtAt], [['check', true], got], 'the download keeps its own time');
+  db.down = true;
+  await s.refresh();
+  assert.deepEqual([last(), s.status().builtAt, s.status().count], [['check', false], got, DOC.stations.length], 'the last good list stays');
+  assert.match(s.status().last.error, /HTTP 503/);
+  assert.ok(Date.parse(s.status().nextAt) > Date.now());
+  db.down = false; db.cut = true;
+  await s.refresh(true);
+  assert.deepEqual([last(), s.status().busy, s.status().count], [['download', false], false, DOC.stations.length]);
+  db.down = true;
+  const none = make({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'rpa-copy-')) });
+  await none.refresh();
+  assert.deepEqual([none.status().last.what, none.status().last.ok], ['copy', true]);
 });

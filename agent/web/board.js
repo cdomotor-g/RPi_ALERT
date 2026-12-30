@@ -315,7 +315,6 @@ const CARD_ICONS = {
   alert: '<path d="M2 15h3V8h3v7h3V8h3v7h3V8h3v7h2"/>',
   alert2: '<rect x="3" y="5" width="18" height="5" rx="1.2"/><rect x="3" y="14" width="18" height="5" rx="1.2"/><path d="M6.5 7.5h3M6.5 16.5h3M13 7.5h4.5M13 16.5h4.5"/>',
   decoded: '<path d="M2.5 11h3l2-5.5 3.2 11 2.3-5.5h3"/><path d="M14.5 17.2l2.4 2.4 4.6-5"/>',
-  send: '<path d="M7 17.5h-.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 16.6 8.1 3.8 3.8 0 0 1 17.5 17.5H17"/><path d="M12 19.5v-7M9 15l3-3 3 3"/>',
   wait: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
   chip: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5" rx=".6"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21"/>',
@@ -323,6 +322,7 @@ const CARD_ICONS = {
   temp: '<path d="M14 13.6V5.5a2.5 2.5 0 0 0-5 0v8.1a4.5 4.5 0 1 0 5 0z"/><path d="M11.5 8.5v7.5"/><circle cx="11.5" cy="17.2" r="1.4" fill="currentColor"/><path d="M17.5 5.5h3M17.5 9h2M17.5 12.5h3"/>',
   power: '<path d="M13 2.8 5.5 13.5H11l-1 7.7 7.5-10.7H12z"/>',
   pin: '<path d="M12 21c4.6-5 6.8-8.6 6.8-11.4a6.8 6.8 0 0 0-13.6 0C5.2 12.4 7.4 16 12 21z"/><circle cx="12" cy="9.6" r="2.4"/>',
+  list: '<path d="M4 5.5h16M4 10.5h7M4 15.5h7"/><path d="M17 9.5v9M13.5 15l3.5 3.5 3.5-3.5"/>',
   also: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4M12 5V3"/>',
 };
 function cardIcon(name) {
@@ -364,7 +364,7 @@ function gridCells(box, cells, of) {
     setHtml(si, cardIcon(c.icon));
     setHtml($('.k', el), esc(c.k));
     setHtml($('.v', el), esc(c.v) + (c.side ? ' <small>' + esc(c.side) + '</small>' : ''));
-    setHtml($('.sub', el), String(c.sub || '').split(' · ').map(t => '<span>' + esc(t) + '</span>').join(' · '));
+    setHtml($('.sub', el), (c.now ? '<b class="now">' + esc(c.now) + '</b> · ' : '') + String(c.sub || '').split(' · ').map(t => '<span>' + esc(t) + '</span>').join(' · '));
     // was(name, v): what this cell held the last time, if that is news now.
     const was = (name, v) => { const o = el.dataset[name]; el.dataset[name] = String(v); return fresh && o != null && o !== String(v) ? o : null; };
     if (c.n != null) {
@@ -388,7 +388,8 @@ function renderGrid() {
   const win = typeof kindsNow === 'function' ? kindsNow() : null;
   gridCells(box, TopGrid.cells(s, { win, upd: S.upd, newest: S.newest, authed: !!(s.auth && s.auth.authed), receivers: receivers().filter(d => d.kind !== 'gps'),
     burstT: S.bursts.length ? S.bursts[0].t : 0, now: Date.now(), ago, states: UPDATE_STATES,
-    day: (t) => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) }), win ? win.text : '');
+    day: (t) => new Date(t).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }),
+    at: (t) => { const d = new Date(t), h = d.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) + ', ' + h; } }), win ? win.text : '');
   waitingDots();
 }
 
