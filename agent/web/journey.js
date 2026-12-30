@@ -6,7 +6,7 @@
 //   * The four cards that count them stand side by side (web/grid.js), and light
 //     in a burst's own colour as it reaches each.
 //   * On a wide screen each of the newest bursts has a track of its own, in the
-//     colour and the lane it keeps as it ages: from its row up to the Heard card,
+//     colour and the lane it keeps as it ages: from its row straight up to the Heard card,
 //     and down to its bars in Heard, by kind. The line between the waterfall and
 //     the list (drawLeaders in app.js) runs along the same lane.
 //
@@ -58,13 +58,10 @@ const Journey = (function () {
     return P.length > 1 ? d + ' L' + at(P[P.length - 1]) : d;
   }
 
-  // Up to the Heard card: from (x, y) on lane j to its own place along the
-  // card's foot. The left lanes turn lowest, so no two cross.
-  // g: { left, right: the card's sides; foot: its foot; pitch: between lanes }
-  function up(j, x, y, g) {
-    const w = Math.min(13, (g.right - g.left - 28) / LANES), hx = g.left + 14 + (j + 0.5) * w, ty = g.foot + 9 + (LANES - 1 - j) * g.pitch;
-    return [[x, y], [x, ty], [hx, ty], [hx, g.foot + 1]];
-  }
+  // Up to the Heard card: from (x, y) straight to the card's foot. The card is
+  // over the lanes at every width that has tracks (style.css, .strip).
+  // g: { foot: the card's foot }
+  function up(x, y, g) { return [[x, y], [x, g.foot + 1]]; }
 
   // Down to one bar: along the lane's own level under the cards, then to its
   // place over the bar. s: { cx, w, y } the bar's middle, width and top.
@@ -82,7 +79,7 @@ if (typeof window !== 'undefined') (function () {
   const still = () => KIOSK || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cardOf = (k) => $1('#strip .stat[data-k="' + k + '"]');
   const CARDS = ['Heard', 'Decoded', 'Waiting to send', 'Stored in Flood-Net'];
-  const STRIP = 3;          // px between lanes where they run across, over and under the cards
+  const STRIP = 3;          // px between lanes where they run across, under the cards
   const T = { svg: null, dots: null, els: new Map(), next: new Map(), last: null };
 
   // Whether there is room for tracks: the Radio card right under the number
@@ -91,8 +88,7 @@ if (typeof window !== 'undefined') (function () {
     const r = $1('#radio'), z = $1('#wfz');
     return !!(S.tab === 'dash' && r && !r.hidden && z && !z.hidden && $1('#kinds-card') && window.matchMedia('(min-width: 1600px)').matches);
   };
-  // The lanes' room beside the waterfall, and the strips above and below the
-  // cards, are there only with the tracks (style.css, .tracks).
+  // The lanes' room beside the waterfall, and the strip below the cards, are there only with the tracks (style.css, .tracks).
   window.tracksRoom = function () {
     const on = window.tracksOn(), c = document.documentElement.classList;
     if (c.contains('tracks') !== on) c.toggle('tracks', on);
@@ -145,7 +141,7 @@ if (typeof window !== 'undefined') (function () {
     const w = String(document.documentElement.clientWidth), h = String(Math.ceil(K.bottom + sy));
     if (T.svg.getAttribute('width') !== w) T.svg.setAttribute('width', w);
     if (T.svg.getAttribute('height') !== h) T.svg.setAttribute('height', h);
-    const gu = { left: H.left, right: H.right, foot: H.bottom + sy + 1, pitch: STRIP }, gd = { top: D.bottom + sy, pitch: STRIP };
+    const gu = { foot: H.bottom + sy + 1 }, gd = { top: D.bottom + sy, pitch: STRIP };
     const seen = new Set();
     for (const r of rows) {
       const k = CloseUp.key(r.b), x = window.laneX(laneRight, r.lane);
@@ -160,7 +156,7 @@ if (typeof window !== 'undefined') (function () {
       }
       seen.add(k);
       if (g.dataset.li !== r.li) g.dataset.li = r.li;
-      g._ways = [Journey.up(r.lane, x, r.y, gu)];
+      g._ways = [Journey.up(x, r.y, gu)];
       shape(g, 'up', g._ways);
       const down = r.fate === 'wait' || typeof kindsSpots !== 'function' ? [] : kindsSpots(r.b, r.fate, r.hz).map(s => Journey.down(r.lane, x, r.y, s, gd));
       g._downs = down;
@@ -202,14 +198,15 @@ if (typeof window !== 'undefined') (function () {
     const a = d.animate([{ offsetDistance: '0%', opacity: 1 }, { offsetDistance: '92%', opacity: 1 }, { offsetDistance: '100%', opacity: 0 }], { duration: ms, easing: 'cubic-bezier(.45,.05,.35,1)' });
     a.onfinish = a.oncancel = () => d.remove();
   }
-  // From one card to the next, along the row's foot, while they stand side by side.
-  function hop(i, c) {
+  // From one card to the next, along the row's foot, while they stand side by
+  // side. g: the burst's track, where it has one: the first hop starts where that ends.
+  function hop(i, c, g) {
     const a = cardOf(CARDS[i]), b = cardOf(CARDS[i + 1]);
     if (!a || !b) return;
     const A = a.getBoundingClientRect(), B = b.getBoundingClientRect(), sy = window.scrollY;
     if (Math.abs(A.top - B.top) > 2 || !T.dots) return;
     const y = A.bottom + sy - 5;
-    ride([[A.left + A.width * (i ? 0.5 : 0.4), y], [B.left + B.width / 2, y]], c, 620);
+    ride([[g ? g._ways[0][1][0] : A.left + A.width / 2, y], [B.left + B.width / 2, y]], c, 620);
   }
   // One stage after another for each burst: a stage starts when the one before it
   // has been shown, however quickly the Pi got through them.
@@ -233,7 +230,7 @@ if (typeof window !== 'undefined') (function () {
       renderCharts(true);
       const c = colourOf(b), g = track();
       if (g) for (const p of g._downs) ride(p, c, 950);
-      hop(0, c); await pause(560); lightCard(1, c); await pause(250);
+      hop(0, c, g); await pause(560); lightCard(1, c); await pause(250);
       if (!b.send || !b.send.q) return;
       hop(1, c); await pause(560); lightCard(2, c); waitingDots(); await pause(250);
     });

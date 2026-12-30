@@ -7,7 +7,8 @@
 //     (the bursts, and the receivers that hear them) · Decoded (the readings
 //     that came out) · Waiting to send · Stored in Flood-Net
 //   where they go and what they are:  Flood-Net (its state, the last post, the
-//     name it posts as) · ALERT · ALERT2
+//     name it posts as) · ALERT · ALERT2, which style.css puts before Heard where
+//     the grid is seven across, so Heard is right over the bursts' tracks
 //   how this base station is doing:  Version (the release, its date, whether a
 //     newer one is out, how updates arrive, how the last one went) · This Pi ·
 //     Temperature · Power · Clock · Location · Also

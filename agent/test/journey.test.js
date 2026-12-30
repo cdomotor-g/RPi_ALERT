@@ -25,14 +25,26 @@ test('the same in words', () => {
   assert.match(J.words({}, 'bad'), /did not decode/);
 });
 
-test('the tracks up to the card never cross, and land in the lanes\' own order', () => {
-  const g = { left: 16, right: 355, foot: 227, pitch: 3 };
-  const ways = Array.from({ length: J.LANES }, (_, j) => J.up(j, 860 + j * 4.4, 500, g));
-  for (let j = 1; j < ways.length; j++) {
-    assert.ok(ways[j][3][0] > ways[j - 1][3][0], 'lands right of the lane before it');
-    assert.ok(ways[j][1][1] < ways[j - 1][1][1], 'runs across above the lane before it');
+test('the tracks up to the card run straight, each on its own lane', () => {
+  for (let j = 0; j < J.LANES; j++) {
+    const x = 860 + j * 4.4, w = J.up(x, 500, { foot: 227 });
+    assert.deepEqual(w, [[x, 500], [x, 228]]);
+    assert.match(J.pathOf(w, 5), /^M\S+ 500 L\S+ 228$/, 'one straight line');
   }
-  for (const w of ways) assert.ok(w[3][0] > g.left && w[3][0] < g.right && w[1][1] - g.foot < 42, 'inside the card and the strip');
+});
+
+// The page's own sums: where the lanes stand, and the grid's third column.
+test('the Heard card is over all ten lanes at every width that has tracks', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../web/style.css'), 'utf8');
+  const m = css.match(/repeat\(2, clamp\(([\d.]+)% - (\d+)px, \(100% - 6px\) \/ 7, ([\d.]+)% - (\d+)px\)\)/).slice(1).map(Number);
+  for (let page = 1600; page <= 5120; page += 1) {
+    const strip = page - 32, inner = strip - 2, two = page >= 2000;      // 16 px at each side, then the border
+    const w = Math.max(inner * m[0] / 100 - m[1], Math.min((inner - 6) / 7, inner * m[2] / 100 - m[3]));
+    const left = 1 + 2 * (w + 1), right = left + (inner - 6 - 2 * w) / 5;
+    // The Radio card is 1.3 of 2.3 of the page, less its gap; the burst list and its padding are at its right side.
+    const lane = (strip - 12) * 1.3 / 2.3 - 19 - (two ? 500 : 520) + 9, last = lane + 9 * (two ? 4.4 : 3.5);
+    assert.ok(lane - left > 8 && right - last > 8, page + ' px: lanes ' + lane.toFixed() + ' to ' + last.toFixed() + ', card ' + left.toFixed() + ' to ' + right.toFixed());
+  }
 });
 
 test('a path is rounded at its corners and drops points that repeat', () => {

@@ -487,11 +487,12 @@ html.kiosk .reload-note { display: none; }
 .wfkey svg.ks .a2d { fill: var(--alert2); stroke: #fff; stroke-width: 1; }
 .wfz-side { padding-left: 28px; }
 
-/* The bursts' tracks (0.46, web/journey.js): lanes beside the waterfall, and a
-   strip over and under the cards for them to run across in. */
+/* The bursts' tracks (0.46, web/journey.js): lanes beside the waterfall, up to
+   the Heard card right over them (.strip below), and a strip under the cards for
+   them to run across in. */
 .tracks .wfz { grid-template-columns: minmax(0, 1fr) 520px; } .tracks .wfz-side { padding-left: 48px; }
 @media (min-width: 2000px) { .tracks .wfz { grid-template-columns: minmax(0, 1fr) 500px; } .tracks .wfz-side { padding-left: 57px; } }
-.tracks .duo { margin-top: 31px; } .tracks .kinds-card { margin-top: 38px; }
+.tracks .duo { margin-top: 8px; } .tracks .kinds-card { margin-top: 38px; }
 .tracks .kinds-card .card-head > *, .tracks #radio > .card-head > * { position: relative; z-index: 3; background: var(--panel); box-shadow: 4px 0 0 var(--panel), -4px 0 0 var(--panel); }
 .tracks .kinds-card .card-head { width: 100%; }
 #tracks, #track-dots { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
@@ -541,10 +542,16 @@ html.kiosk .reload-note { display: none; }
 /* The bursts waiting now, a dot each in its colour. */
 .stat .jrest { position: absolute; right: 14px; bottom: 9px; display: flex; gap: 3px; }
 .stat .jrest i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
-/* The four corner cells are rounded like the panel; which two are the top right and the bottom left goes by the columns. */
+/* The four corner cells are rounded like the panel; which ones they are goes by the columns.
+   Seven across: ALERT and ALERT2 (cells 6 and 7) stand first in their row, so the journey is over the
+   bursts' tracks. With fewer columns the journey comes first, and is not cut in two. */
 .stat { --r: calc(var(--radius) - 1px); }
-.stat:first-child { border-top-left-radius: var(--r); } .stat:last-child { border-bottom-right-radius: var(--r); }
-.stat:nth-child(7) { border-top-right-radius: var(--r); } .stat:nth-child(8) { border-bottom-left-radius: var(--r); }
+.stat:last-child { border-bottom-right-radius: var(--r); }
+@media (min-width: 1241px) {
+  .stat.i-alert, .stat.i-alert2 { order: -1; }
+  .stat:nth-child(6) { border-top-left-radius: var(--r); } .stat:nth-child(5) { border-top-right-radius: var(--r); }
+  .stat:nth-child(8) { border-bottom-left-radius: var(--r); }
+}
 .stat .k { color: var(--dim); font-size: .8em; padding-right: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat .v { font-size: 1.4em; line-height: 1.25; font-weight: 650; font-variant-numeric: tabular-nums; padding-right: 26px; overflow-wrap: anywhere; }
 /* Always a line of its own: beside the value it fitted or not as its words changed, and the page below moved. */
@@ -564,8 +571,7 @@ html.kiosk .reload-note { display: none; }
 @media (max-width: 1240px) {
   .strip { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .stat:last-child { grid-column: span 2; }
-  .stat:nth-child(7), .stat:nth-child(8) { border-radius: 0; }
-  .stat:nth-child(5) { border-top-right-radius: var(--r); } .stat:nth-child(11) { border-bottom-left-radius: var(--r); }
+  .stat:first-child { border-top-left-radius: var(--r); } .stat:nth-child(5) { border-top-right-radius: var(--r); } .stat:nth-child(11) { border-bottom-left-radius: var(--r); }
 }
 @media (max-width: 860px) {
   .stat.jn::after { display: none; }
@@ -580,12 +586,15 @@ html.kiosk .reload-note { display: none; }
   .stat .v small { display: block; white-space: normal; line-height: 1.3; }
 }
 @media (min-width: 1600px) {
-  .strip { margin-left: 16px; margin-right: 16px; }
+  /* The first two columns are an equal share, or as much less or more as puts the third, Heard, over the
+     tracks: their lanes stand 520 px (.tracks .wfz) from the Radio card's right side, which is at 56.5%. */
+  .strip { margin-left: 16px; margin-right: 16px;
+    grid-template-columns: repeat(2, clamp(22.83% - 284px, (100% - 6px) / 7, 28.26% - 276px)) repeat(5, minmax(0, 1fr)); }
   /* The journey's row is the lower one, next to the Radio card its tracks come from. */
-  .stat { order: 1; } .stat:nth-child(-n+7) { order: 2; }
-  .strip .stat:nth-child(1), .strip .stat:nth-child(7), .strip .stat:nth-child(8), .strip .stat:nth-child(14) { border-radius: 0; }
+  .stat { order: 1; } .stat:nth-child(-n+5) { order: 3; } .stat.i-alert, .stat.i-alert2 { order: 2; }
+  .strip .stat:nth-child(5), .strip .stat:nth-child(6), .strip .stat:nth-child(8), .strip .stat:nth-child(14) { border-radius: 0; }
   .strip .stat:nth-child(8) { border-top-left-radius: var(--r); } .strip .stat:nth-child(14) { border-top-right-radius: var(--r); }
-  .strip .stat:nth-child(1) { border-bottom-left-radius: var(--r); } .strip .stat:nth-child(7) { border-bottom-right-radius: var(--r); }
+  .strip .stat:nth-child(6) { border-bottom-left-radius: var(--r); } .strip .stat:nth-child(5) { border-bottom-right-radius: var(--r); }
   /* A little smaller on a computer's screen, so more of the page below shows (0.41). */
   html:not(.kiosk) .strip { margin-top: 10px; }
   html:not(.kiosk) .stat { padding: 6px 12px 5px; }
