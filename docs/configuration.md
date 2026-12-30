@@ -64,7 +64,7 @@ stick's own channel keeps `rpi-<host>-sdr1`), its own decoder, squelch and count
 **The window.** Every channel's decoder takes in a stick's whole window, so the window is what a
 stick costs the Pi — and a wider one can hear weak bursts *better*, not worse: the stick's samples
 are 8-bit, and their noise is spread across the whole window, so the wider it is the less of that
-noise is left once a channel is filtered down to its own ±12 kHz. Measured at 18 Bateson
+noise is left once a channel is filtered down to its own ±12 kHz. Measured at Test Bench
 (8 November 2026, the same five channels, 15 minutes each way): in 288 kHz each channel's noise
 floor was 5–6 dB higher than in 960 kHz (−64 against −70 dBFS) and the bursts 3–5 dB nearer it, and
 every channel heard fewer — 151.500 12 readings against 33 and 44, 151.5375 606 against 782 and
@@ -174,7 +174,7 @@ decoder does while nothing is on its channel (MegaNet's `BurstWatch`, #259 part 
   started without the check's counts — so only the log had it; 0.19.1 shows it on the card and in
   Flood-Net.)
 
-**What the first check found** (18 Bateson, a Pi 4, from 4 November 2026 on 0.19.0): on the two
+**What the first check found** (Test Bench, a Pi 4, from 4 November 2026 on 0.19.0): on the two
 ordinary ALERT channels the two decoders disagreed far more often than lean and full ever did — 20
 readings on 151.500 in its first 6½ hours (about one in 13) and 20 on 151.525 in 7½ (about one in
 19), when the log stopped listing them. On 151.525 they went both ways. On 151.500 filtering around

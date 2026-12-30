@@ -62,19 +62,19 @@ badly each one strands somebody:
 
 - **ALERT2 off the air, next steps** — done: every SDR channel tries a burst nothing else read as
   an AirLink frame ([how-it-works.md](how-it-works.md#alert-and-alert2)), worked out from
-  [recordings](configuration.md#recordings) of 151.5375 MHz at 18 Bateson. Left: (1) the decoder
+  [recordings](configuration.md#recordings) of 151.5375 MHz at Test Bench. Left: (1) the decoder
   into MegaNet, so the website's SDR card hears ALERT2 too — it is self-contained (`alert2-air.js`,
   `alert2-fec.js`) and would sit beside `alert-dsp.js`; (2) a channel that only ever carries ALERT2
   still pays for the legacy decode first (45 tries a burst) — learning that, per channel, would
   halve its CPU (measured 2026-10-24 on a PC, the fixture's burst: the legacy decode 288 ms, the
-  ALERT2 one 54 ms; at 18 Bateson the 151.5375 decoder was 53% busy in 240 kHz where a quiet
+  ALERT2 one 54 ms; at Test Bench the 151.5375 decoder was 53% busy in 240 kHz where a quiet
   channel is 6%, and its legacy decodes read 96 of 1,131 bursts — the rest are the ALERT2 frames); (3) frames longer than the burst gate's 3 s are cut off (none seen yet: the
   longest heard is 349 bytes, 1.9 s); (4) self-reporting stations — 62721 and 62725 send their own
   sensors on 151.500, each report twice 2 s apart — are receptions only: their sensors become
   readings once MegaNet's register maps (station, sensor number) to an ALERT id.
 - ~~**A lighter burst decode**~~ — done in 0.16 (*Overview → Receivers → RTL-SDR sticks → Decoder*) and the default
   in 0.17 ([configuration.md](configuration.md#lean-decoder), MegaNet #259). *Compare* ran overnight
-  at 18 Bateson: 14 of 11,628 live bursts read differently (0.12%), lean in 33–34% of the full
+  at Test Bench: 14 of 11,628 live bursts read differently (0.12%), lean in 33–34% of the full
   decoder's time. 0.17 also fills the rings a block at a time (a quarter less work between bursts,
   every message the same) and works out a stick's spectrum on its first channel only (another
   sixth on the rest).
@@ -85,20 +85,20 @@ badly each one strands somebody:
   bursts* is in 0.18 behind a setting ([configuration.md](configuration.md#between-bursts)): a channel
   asleep between bursts costs a sixth to a twentieth of one filtering all the time; 0.19 cuts its time
   awake a third and adds the *Light* decoder (half of lean's time a burst) with *Compare light*.
-  *Check* ran at 18 Bateson from 4 November 2026 ([what it found](configuration.md#between-bursts)):
+  *Check* ran at Test Bench from 4 November 2026 ([what it found](configuration.md#between-bursts)):
   about one reading in 13–19 on the ordinary ALERT channels came from only one of the two decoders,
   and on 151.500 the watched one mostly missed weak bursts just over the squelch — so it stays off
   by default. Next: (1) wake the watch lower than 3 dB under the squelch, or measure the channel
   the way the squelch does (MegaNet's `BurstWatch` first), and check again with 0.19.1's counts;
   (2) make *Check* compare ALERT2 frames too, which it does not yet; (3) *Compare light* at 18
-  Bateson. Then the defaults ([hardware.md](hardware.md#smaller-computers): with them a Pi 3
+  Test Bench. Then the defaults ([hardware.md](hardware.md#smaller-computers): with them a Pi 3
   carries a whole site, a one-core computer one or two channels). Until then each channel's decoder thread converts and
 filters the stick's whole stream on its own (one stick, several channels, is done: see
   [hardware.md](hardware.md#several-channels-on-one-stick)). Since 0.15 a stick takes the
   narrowest window its channels allow, 1.44 MHz joins the windows (MegaNet's four channels: a fifth
   less work than 1.92), and the settings say what each stick will cost the Pi before it is saved —
   but in a wide window the first filter is still most of a channel's work (two thirds of it at
-  960 kHz, measured on a PC). CPU is what limits it: at 18 Bateson
+  960 kHz, measured on a PC). CPU is what limits it: at Test Bench
   (a Pi 4 with its kiosk on), a fifth channel on a 1.92 Msps stick put every decoder on the Pi into
   dropping samples — and the stick with the better aerial was the one that needed it (it heard
   ALERT2 on 151.5375 5–15 dB better, and decoded half as many frames again), so a channel had to go
@@ -109,7 +109,7 @@ filters the stick's whole stream on its own (one stick, several channels, is don
   decoder reads would take roughly a third off a wide window's channel. Measured 2026-10-24 (a PC,
   `AlertDsp.Pipeline` fed noise): a channel in 1.2 MHz costs 5.7% of a core, 2.7% with the first
   FIR taken out, 1.5% in 240 kHz — the FIR is half of it and the per-sample conversion, histogram,
-  spectrum ring and mixing every channel repeats are the other half. On 18 Bateson's Pi 4 the
+  spectrum ring and mixing every channel repeats are the other half. On Test Bench's Pi 4 the
   bench says 240 kHz 6%, 1.2 MHz 27%, 1.44 MHz 31% a channel; under load each decoder's busy
   share ran about 1.6 times that (152.400 alone, quiet, 0.44 in 1.2 MHz).
 - **Strong neighbours in a 240 kHz window** — in its lightest window a stick leans on the
@@ -118,7 +118,7 @@ filters the stick's whole stream on its own (one stick, several channels, is don
   frequency (the station register's, the other sticks') from folding onto a channel, as it keeps
   mirror images off them — once a bench capture shows it happening. The same for a zero-IF stick's
   mirror images: the planner keeps a stick's own channels' images off each other, not those of a
-  strong signal it does not decode — at 18 Bateson in 1.2 MHz around 151.935, Brisbane City
+  strong signal it does not decode — at Test Bench in 1.2 MHz around 151.935, Brisbane City
   Council's 151.475 (up to 40 dB over the floor, a quarter of the minutes) images onto 152.395, 5 kHz
   from 152.400. MegaNet's Channel by channel (0081) lists what a station hears and the ACMA's
   licences near it: the frequencies to keep clear.
@@ -138,7 +138,7 @@ filters the stick's whole stream on its own (one stick, several channels, is don
   where no middle reaches, hatched, and the tip says why. The planner keeps channels in the middle 80%
   of a stick's window (`USABLE`, `web/sdr-plan.js`) because beyond it the RTL2832U's filter rolls
   off and what lies past the edge folds back in — but the waterfall, the Pi's and MegaNet's, drew
-  the whole window alike. At 18 Bateson (2026-10-26; stick 1 at 151.4565 MHz in 240 kHz), 151.575's
+  the whole window alike. At Test Bench (2026-10-26; stick 1 at 151.4565 MHz in 240 kHz), 151.575's
   bursts straddle the window's top edge and wrap round onto its bottom edge, and the waterfall shows
   "packets" on 151.337 that are 151.575's: lit in 2,848 of 2,866 minutes and in none of the minutes
   151.575 was quiet, only the two bins at the very edge where a station's ±5 kHz would light ten,

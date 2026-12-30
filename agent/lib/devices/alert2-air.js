@@ -359,7 +359,7 @@ function mantPdus(b) {
 // time stamp it may carry (seconds since 00:00 or 12:00 UTC), then — on port
 // 1, ALERT concentration — 4-byte records; on any other port, elements of a
 // type byte and a length. Type 1 is a station's own sensors (self-reporting:
-// at 18 Bateson, stations 62721 and 62725 on 151.500): each a sensor number,
+// at Test Bench, stations 62721 and 62725 on 151.500): each a sensor number,
 // a format byte — its high nibble 1 for unsigned, 2 for signed, its low
 // nibble how many bytes — and the value, big-endian.
 function appPayload(port, b) {

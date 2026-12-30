@@ -13,7 +13,7 @@
 //                    inverted; decoded by a soft-decision Viterbi
 //
 // None of these numbers is a guess: each was found on frames heard off the air
-// at 18 Bateson on 151.5375 MHz (every block's parity checked, and the ALERT
+// at Test Bench on 151.5375 MHz (every block's parity checked, and the ALERT
 // ids in them are the network's own sensors).
 
 const POLYS = [0x6d, 0x4f];

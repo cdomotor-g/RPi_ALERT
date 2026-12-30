@@ -449,7 +449,7 @@ test('end to end in 288 kHz (0.22): five channels 12.5 and 25 kHz apart, each bu
   fs.symlinkSync(path.join(__dirname, 'helpers', 'fake-rtl_sdr'), path.join(dir, 'bin', 'rtl_sdr'));
   fs.writeFileSync(path.join(dir, 'bin', 'aplay'), '#!/bin/sh\ncat > /dev/null\n', { mode: 0o755 });
   const port = 18000 + Math.floor(Math.random() * 2000);
-  // 18 Bateson's five, no wider than 288 kHz.
+  // Test Bench's five, no wider than 288 kHz.
   fs.writeFileSync(path.join(dir, 'etc', 'config.json'), JSON.stringify({
     name: 'Five in 288k', web: { port },
     meganet: { token: 'mgn_test_token', endpoints: [m.url + '/rest/v1'], stationsUrls: [m.url + '/stations.json'] },

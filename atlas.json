@@ -33,7 +33,7 @@
   "status": {
     "phase": "beta",
     "updated": "2026-12-28",
-    "summary": "Version 0.24 is for a base station on an organisation's own network, where somebody asks what listens, who is let in and what is on record: the dashboard can be kept to one address or off the network, answer to the name the organisation's DNS gives it, sit behind a reverse proxy that gives it HTTPS, and ask for a login before anything is read — four settings, each as before until it is set and each set only on the base station itself — and every login attempt is a line in the log with the caller's address. The agent no longer names the Pi's Wi-Fi device, reads its settings file from /etc/rpi-alert.conf where there is no boot partition, and trusts the clock in a container: it runs on any Debian or Ubuntu computer, where open-ALERT's firmware layer is the supported way to install it. 0.23 gets a base station back online by itself when it loses touch with Flood-Net. 18 Bateson runs one RTL-SDR stick with five channels; the bench test with a V4 stick, a Quansheng radio and an ERT-A2 has not been done.",
+    "summary": "Version 0.24 is for a base station on an organisation's own network, where somebody asks what listens, who is let in and what is on record: the dashboard can be kept to one address or off the network, answer to the name the organisation's DNS gives it, sit behind a reverse proxy that gives it HTTPS, and ask for a login before anything is read — four settings, each as before until it is set and each set only on the base station itself — and every login attempt is a line in the log with the caller's address. The agent no longer names the Pi's Wi-Fi device, reads its settings file from /etc/rpi-alert.conf where there is no boot partition, and trusts the clock in a container: it runs on any Debian or Ubuntu computer, where open-ALERT's firmware layer is the supported way to install it. 0.23 gets a base station back online by itself when it loses touch with Flood-Net. Test Bench runs one RTL-SDR stick with five channels; the bench test with a V4 stick, a Quansheng radio and an ERT-A2 has not been done.",
     "now": [
       "v0.46.0: Stations, by the hour has the owner's logo before each station's name, where Flood-Net has one, the same files as the station board; pointing at a row names the owner; and each burst's journey shows from the air to Flood-Net: the cards Heard, Decoded, Waiting to send and Stored in Flood-Net stand side by side and light in the burst's own colour as it reaches each, every row of the burst list has four stage lights, and on a wide screen the ten newest bursts each have a track, in their line's colour, up to the Heard card and down to their bars in Heard, by kind",
       "v0.45.0: in Heard, by kind every bar is split into legacy ALERT and ALERT2, ALERT2 on top in purple with its own count where it fits, and both counts when pointed at (the Pi now counts the two apart by the hour; for hours before this release, a station heard both ways is shared out by its totals, and the card says for how many readings); and the burst list beside the close-up waterfall is one row under another with no gaps, reaching back past the waterfall when the radio is quiet: a burst older than the waterfall has no dot, so no line",
@@ -59,7 +59,7 @@
       "v0.30.1: the dashboard's Packets in counts every reading again (0.28 to 0.30 counted a burst once), counts bursts that decoded nothing as the radio reports them, and shows the bursts heard on air beside it",
       "v0.30.0: the dashboard names the repeater most of each channel's readings came through, sets the radio beside This Pi on wide screens, and colours each burst's strength by Flood-Net's map bands",
       "v0.29.0: a beta station checks itself — still decoding, still posting to Flood-Net, its updater still finds the releases, its dashboard starts cleanly — and Flood-Net shows each as pass or fail beside Promote",
-      "v0.28.0: the dashboard's new layout — a status strip across the top, one health chart, and a close-up of each radio; the first beta release, tried on 18 Bateson before anyone else",
+      "v0.28.0: the dashboard's new layout — a status strip across the top, one health chart, and a close-up of each radio; the first beta release, tried on Test Bench before anyone else",
       "v0.27.0: beta releases — a new release goes to base stations on the beta channel first (off unless the station's own dashboard turns it on) and is promoted to everyone once it has run well; an update is put back if the new version's own updater cannot find releases, so a station is never left unable to update itself",
       "v0.26.1: the dashboard loads again — 0.26.0's page stopped while starting and sat on connecting…, with no charts or forms; the agent and Flood-Net were not affected",
       "v0.26.0: a terminal when SSH is not there — on the Pi's own screen, on the dashboard (home network, after its login) and from Flood-Net's Base Stations tab, the last two off until turned on at the Pi; each asks for a Linux login, every session logged; Repair SSH says why SSH will not start; install a chosen release from the dashboard",
@@ -69,7 +69,7 @@
       "v0.23.1: gets back online by itself — rejoin Wi-Fi, renew, restart networking, reboot as the last resort; a record of every outage; the agent's own watchdog; a slow database is waited out, not treated as an outage",
       "v0.22.2: security fixes — root never follows a link in the agent's directories; signed-only rollback; no automatic downgrade; GPS time bounded",
       "v0.22.0: a 288 kHz window; the Overview's plots at the top",
-      "Next CPU step: wake the around-bursts watch for the weakest bursts and check again; Check to compare ALERT2 too; Compare light at 18 Bateson (#3; MegaNet #259)"
+      "Next CPU step: wake the around-bursts watch for the weakest bursts and check again; Check to compare ALERT2 too; Compare light at Test Bench (#3; MegaNet #259)"
     ],
     "next": [
       "Close #1: the ERT-A2 field fix shipped in 0.14.1",
@@ -106,11 +106,11 @@
         ],
         "options": [
           {
-            "what": "Cut docs/bench-test.md down to what the live station has not shown. 18 Bateson (a Pi 4 on Trixie, kiosk on a monitor) has checked in since 6 October and runs two sticks with several channels each, which covers most of §1–3b and the kiosk; what is left is the V4, the Quansheng radio, the ERT-A2, §6's unplug, power and network pulls, and the audio jack. A second Pi has checked in to Flood-Net since 27 October with no receivers: if that is the bench Pi, §1 is done too.",
+            "what": "Cut docs/bench-test.md down to what the live station has not shown. Test Bench (a Pi 4 on Trixie, kiosk on a monitor) has checked in since 6 October and runs two sticks with several channels each, which covers most of §1–3b and the kiosk; what is left is the V4, the Quansheng radio, the ERT-A2, §6's unplug, power and network pulls, and the audio jack. A second Pi has checked in to Flood-Net since 27 October with no receivers: if that is the bench Pi, §1 is done too.",
             "by": "agent",
             "effort": "an hour",
             "model": "Sonnet5/Med",
-            "pros": "shrinks the owner's part to the devices 18 Bateson lacks"
+            "pros": "shrinks the owner's part to the devices Test Bench lacks"
           },
           {
             "what": "Run what is left with Claude Code on a laptop beside the bench (bench-test.md §7): ssh-copy-id to the Pi, point the session at bench-test.md, and plug in the V4, the radio and the ERT-A2 and pull the power and network when it asks. It reads the logs, captures IQ and pushes fixes.",
@@ -149,7 +149,7 @@
         ],
         "options": [
           {
-            "what": "Plug the V4 into a Pi already on Trixie and checking in to Flood-Net (18 Bateson in place of one of its sticks, or the second Pi) and look at its Receivers card: model RTL-SDR Blog V4, tuner Rafael Micro R828D, bursts decoding on 151.5. An agent can read the same model from the Pi's status in Flood-Net and update hardware.md.",
+            "what": "Plug the V4 into a Pi already on Trixie and checking in to Flood-Net (Test Bench in place of one of its sticks, or the second Pi) and look at its Receivers card: model RTL-SDR Blog V4, tuner Rafael Micro R828D, bursts decoding on 151.5. An agent can read the same model from the Pi's status in Flood-Net and update hardware.md.",
             "by": "human",
             "effort": "15 min",
             "pros": "no bench needed; Trixie is what the image ships",

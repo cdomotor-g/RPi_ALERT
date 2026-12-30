@@ -28,7 +28,7 @@ test('off-air: one format at a time — the rig burst read as ALERT Binary is no
   assert.equal(r.readings.filter(x => [4079, 4080].includes(x.sensorId)).length, 0);
 });
 
-// Two ALERT Binary bursts recorded at 18 Bateson on 151.500 MHz with this agent's own
+// Two ALERT Binary bursts recorded at Test Bench on 151.500 MHz with this agent's own
 // Recordings (240 ksps, the channel centred, the burst and 0.4 s either side) and
 // fetched through Flood-Net's request queue: 1957 = 29 (2026-10-19, ~16 dB over the
 // noise) and 5304 = 41 (2026-11-01, ~9 dB, the one a filter change that costs

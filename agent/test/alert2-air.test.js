@@ -1,6 +1,6 @@
 'use strict';
 // ALERT2 off the air (lib/devices/alert2-air.js, alert2-fec.js): two real
-// frames, recorded at 18 Bateson on 151.5375 MHz by an FC0013 stick, decode as
+// frames, recorded at Test Bench on 151.5375 MHz by an FC0013 stick, decode as
 // they did when the decoder was worked out — their ALERT ids are the network's
 // own sensors — and the test transmitter's frames come back through a carrier
 // off the channel, upside down, in noise, two to a burst, and long.

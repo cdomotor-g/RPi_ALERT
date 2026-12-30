@@ -12,7 +12,7 @@ if (KIOSK) document.documentElement.classList.add('kiosk');
 // readings several a second (an ALERT2 link alone, about one a second), and
 // each used to redraw every chart and the readings table there and then: on
 // the Pi's own screen that drawing cost about two of a Pi 4's four cores
-// (18 Bateson, October 2026) — more than all its decoders together. Now what
+// (Test Bench, October 2026) — more than all its decoders together. Now what
 // arrives is drawn at most once a DRAW_MS, together: a second in a browser,
 // two on the kiosk, where nobody is pointing at anything. What someone does
 // (a window chosen, a tab, a resize, the pointer) still draws at once.
@@ -1138,7 +1138,7 @@ function channelTable(d) {
 // filter rolls off there, and a signal just past one edge folds back in at
 // the other (SdrPlan.USABLE keeps channels out of it). So where a stick hears
 // a frequency in its middle, that is what is drawn; another stick's edge only
-// where no middle reaches, and hatched — at 18 Bateson (October 2026), 151.575
+// where no middle reaches, and hatched — at Test Bench (October 2026), 151.575
 // just past the top of a 240 kHz window showed as "packets" on 151.337.
 //
 // The close-up (0.32) has rows of its own (web/closeup.js), a column for each
