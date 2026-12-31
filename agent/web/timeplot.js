@@ -8,9 +8,10 @@
 //   TimePlot.draw(canvas, {
 //     t0, t1,
 //     lanes: [{
-//       weight, title, now: [[text, colour]],
+//       weight, title, now: [[text, colour, 'bar'|'line'|undefined]],   the last: what it is drawn as, shown before it
 //       axes: [{ side: 'left'|'right', min, max, step, fmt, color,
-//                lines: [{ pts: [[t, v|null]], color, fill, width }],
+//                title,                                  what its lines count, in the top corner they leave free
+//                lines: [{ pts: [[t, v|null]], color, fill, width, edge }],   edge: a dark edge, over bars
 //                refs: [{ v, color, label }] }],
 //       stacks: { bin, rows: [[t, v1, v2, …]], colors: [...] },   bars from zero, summed per bin
 //     }],
@@ -72,6 +73,21 @@ const TimePlot = (() => {
     }
   }
 
+  // A lane's words, laid out: what it reads now, wrapped into as many lines
+  // as the width needs. → { at: [[text, colour, x, line, mark]], lines }
+  function words(g, lane, L, R, W) {
+    g.font = '600 12px ' + col('--font');
+    let x = L + g.measureText(lane.title).width + 10, line = 0;
+    g.font = '11.5px ' + col('--font');
+    const at = [];
+    for (const [txt, cc, mark] of lane.now || []) {
+      const mw = mark ? 13 : 0, w = mw + g.measureText(txt).width;
+      if (x + w > W - R && x > L + 40) { x = L; line++; }
+      at.push([txt, cc, x, line, mark]); x += w + 12;
+    }
+    return { at, lines: line + 1 };
+  }
+
   const state = new WeakMap();
 
   function draw(c, o) {
@@ -79,7 +95,6 @@ const TimePlot = (() => {
     const f = fit(c);
     if (!f) return;
     const { g, W, H } = f;
-    const narrow = W < 520;
     const L = 44, R = o.lanes.some(l => l.axes.some(a => a.side === 'right')) ? 44 : 10, bottom = 18, gap = 12;
     const tot = o.lanes.reduce((s, l) => s + l.weight, 0), ph = H - bottom - gap * (o.lanes.length - 1);
     const X = (t) => L + (t - o.t0) / (o.t1 - o.t0) * (W - L - R);
@@ -87,7 +102,7 @@ const TimePlot = (() => {
     const boxes = [];
     let y = 0;
     for (const lane of o.lanes) {
-      const head = narrow && lane.now && lane.now.length > 2 ? 30 : 17;
+      const say = words(g, lane, L, R, W), head = 17 + 13 * (say.lines - 1);
       const h = ph * lane.weight / tot, top = y + head, bot = y + h;
       boxes.push({ lane, top, bot });
       g.fillStyle = col('--panel2'); g.fillRect(L, top, W - L - R, bot - top);
@@ -97,12 +112,13 @@ const TimePlot = (() => {
       // The lane's name, then what it reads now, each in its trace's colour.
       g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.font = '600 12px ' + col('--font'); g.fillStyle = col('--text');
       g.fillText(lane.title, L, y + 12);
-      let tx = L + g.measureText(lane.title).width + 10, ty = y + 12;
       g.font = '11.5px ' + col('--font');
-      for (const [txt, cc] of lane.now || []) {
-        const tw = g.measureText(txt).width;
-        if (tx + tw > W - R && tx > L + 40) { tx = L; ty += 13; }
-        g.fillStyle = C(cc); g.fillText(txt, tx, ty); tx += tw + 12;
+      for (const [txt, cc, x, line, mark] of say.at) {
+        const ty = y + 12 + 13 * line;
+        g.fillStyle = C(cc);
+        if (mark === 'bar') g.fillRect(x, ty - 8, 8, 8);
+        else if (mark === 'line') g.fillRect(x, ty - 5, 10, 2.4);
+        g.fillText(txt, x + (mark ? 13 : 0), ty);
       }
       if (lane.stacks) {
         const s = lane.stacks, bins = binned(s, o.t0, o.t1);
@@ -157,11 +173,21 @@ const TimePlot = (() => {
               for (const p of r) g.lineTo(X(p[0]), Y(Math.max(ax.min, Math.min(ax.max, p[1]))));
               g.lineTo(X(r[r.length - 1][0]), bot); g.fill();
             }
-            g.strokeStyle = C(l.color); g.lineWidth = l.width || 1.6; g.lineJoin = 'round'; g.beginPath();
+            g.lineJoin = 'round'; g.beginPath();
             r.forEach((p, i) => { const yy = Y(Math.max(ax.min, Math.min(ax.max, p[1]))); i ? g.lineTo(X(p[0]), yy) : g.moveTo(X(p[0]), yy); });
             if (r.length === 1) g.lineTo(X(r[0][0]) + 1.5, Y(r[0][1]));
-            g.stroke();
+            if (l.edge) { g.strokeStyle = col('--panel2'); g.lineWidth = (l.width || 1.6) + 1.8; g.stroke(); }
+            g.strokeStyle = C(l.color); g.lineWidth = l.width || 1.6; g.stroke();
           }
+        }
+        if (ax.title) {
+          // How high its lines go behind the words, in each corner.
+          const tw = g.measureText(ax.title).width + 10;
+          const high = (a, b) => { let m = 0; for (const l of ax.lines) for (const p of l.pts) if (p[1] > m && X(p[0]) >= a && X(p[0]) <= b) m = p[1]; return m; };
+          const right = high(W - R - tw, W - R), left = right > ax.max * 0.75 && high(L, L + tw) < right;
+          g.textAlign = left ? 'left' : 'right'; g.textBaseline = 'top'; g.lineJoin = 'round';
+          g.strokeStyle = col('--panel2'); g.lineWidth = 3.5; g.strokeText(ax.title, left ? L + 4 : W - R - 4, top + 3);
+          g.fillStyle = col('--dim'); g.fillText(ax.title, left ? L + 4 : W - R - 4, top + 3);
         }
         g.restore();
       }

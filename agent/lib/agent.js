@@ -349,7 +349,7 @@ class Agent extends EventEmitter {
     if (read.a2from) read.a2from = read.a2from.map(x => Object.assign({ name: this.stations.alert2Name(x.id) }, x));
     b.read = read;
     if (!read.decoded && !read.shadows) this.counts.undecoded++;     // as lib/history.js counts them
-    this.emit('burst-outcome', { t: b.t, key: b.key, receiver, read, heard: b.heard || null, send: b.send || null });
+    this.emit('burst-outcome', { t: b.t, endT: b.endT || null, key: b.key, receiver, read, heard: b.heard || null, send: b.send || null });
   }
 
   // A repeater's copy of a reading already heard (not a reading again): the

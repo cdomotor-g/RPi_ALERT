@@ -45,7 +45,7 @@ test('bursts, readings and the noise floor, a minute at a time for each receiver
 
   const g = h.get(0);
   const by = Object.fromEntries(g.rx.map(r => [r.key, r]));
-  assert.deepEqual(by['stick-b@151.95'].rows, [[100 * MINUTE, 2, 1, -58, 0, 1, 0]]);
+  assert.deepEqual(by['stick-b@151.95'].rows, [[100 * MINUTE, 2, 1, -58, 0, 1, 0, 0, 0, null]]);
   assert.equal(by['stick-a'].rows[0][3], -51.3, 'the minute\'s floor is the average of its samples');
   assert.equal(by['stick-a'].unit, 'dBFS');
   assert.equal(by['tty-1'].unit, 'dBm');
@@ -78,8 +78,8 @@ test('decoded messages: every reading counted, known or not to Flood-Net; failed
   // A Quansheng radio tells no bursts: every reading is a message.
   a.emit('reading', { receiverKey: 'tty-1', receiver: 'Quansheng', station: { id: 3, name: 'Ipswich' } });
   const by = Object.fromEntries(h.get(0).rx.map(r => [r.key, r.rows[0]]));
-  assert.deepEqual(by['stick-a'], [100 * MINUTE, 4, 3, null, 2, 1, 1], 'four bursts, three messages (two known), one burst decoded nothing');
-  assert.deepEqual(by['tty-1'].slice(4), [1, 0, 0]);
+  assert.deepEqual(by['stick-a'], [100 * MINUTE, 4, 3, null, 2, 1, 1, 0, 0, null], 'four bursts, three messages (two known), one burst decoded nothing');
+  assert.deepEqual(by['tty-1'].slice(4, 7), [1, 0, 0]);
   // A row saved before 0.31 is shorter: counting into it makes room.
   h.rx.get('stick-a').rows[0].length = 4;
   a.emit('reading', { receiverKey: 'stick-a', receiver: 'RTL-SDR 1', burstT: 3, burstFirst: true, station: { id: 9 } });
@@ -103,4 +103,85 @@ test('a day is kept, and it is back after a restart', () => {
   now += KEEP_MS / 2 + MINUTE;
   const old = new History(a, { now: () => now }).load();
   assert.deepEqual(old.get(0).rx[0].rows.map(r => r[1]), [3], 'older than a day: gone');
+});
+
+// A Pi with one stick on four channels, three of them near each other.
+function stormAgent(n = 4) {
+  const a = fakeAgent();
+  a.devices.status = () => ({ sdrs: [{ key: 's', state: 'running', channels: Array.from({ length: n }, (_, i) => (
+    { key: 's' + i, name: 'S' + i, freqHz: 151500000 + i * 25000, inBand: true, level: { nfDb: -50 } })) }], ports: [] });
+  return a;
+}
+const nothing = { readings: 0, copies: 0, shadows: 0, alert2: 0, decoded: false };
+
+test('rain and level reports counted by what the address measures; any other kind only as a reading', () => {
+  const a = stormAgent();
+  const h = new History(a, { now: () => 100 * MINUTE }).load();
+  a.on('reading', h.onReading);
+  for (const kind of ['Rainfall', 'Rainfall', 'Water Level', 'Battery', '', null]) a.emit('reading', { receiverKey: 's0', receiver: 'S0', kind, station: { id: 1 } });
+  const row = h.get(0).rx[0].rows[0];
+  assert.deepEqual([row[2], row[4], row[7], row[8]], [6, 6, 2, 1]);
+  a.removeAllListeners();
+});
+
+test('static: decoded nothing on three channels within half a second, and never more than did not decode', () => {
+  const a = stormAgent();
+  let now = 100 * MINUTE + 59800;
+  const h = new History(a, { now: () => now }).load();
+  a.on('burst-outcome', h.onOutcome);
+  h.levels();
+  const fail = (k, endT) => a.emit('burst-outcome', { key: k, receiver: k.toUpperCase(), endT, t: endT + 900, read: nothing });
+  const T = now;
+  // Two at once are not static, nor two on one channel and one on another.
+  fail('s0', T - 20000); fail('s1', T - 19900); fail('s0', T - 19700);
+  // Three channels, but spread over more than half a second.
+  fail('s0', T - 10000); fail('s1', T - 9700); fail('s2', T - 9400);
+  const sum = (i) => h.get(0).rx.reduce((n, r) => n + r.rows.reduce((m, p) => m + p[i], 0), 0);
+  assert.deepEqual([sum(6), sum(9)], [6, 0]);
+  // The crash: three, told out of order, the last in the next minute.
+  fail('s2', T - 100); fail('s0', T - 300);
+  assert.equal(sum(9), 0, 'not yet');
+  now += 1000;
+  h.levels();
+  fail('s1', T - 200);
+  assert.deepEqual([sum(6), sum(9)], [9, 3], 'all three, the two before it as well');
+  fail('s3', T - 50);
+  assert.deepEqual([sum(6), sum(9)], [10, 4], 'and a fourth');
+  for (const r of h.get(0).rx) for (const p of r.rows) assert.ok(p[9] <= p[6], r.key + ': static is a part of what did not decode');
+  const s0 = h.get(0).rx.find(r => r.key === 's0').rows;
+  assert.deepEqual(s0.map(p => [p[0] / MINUTE, p[6], p[9]]), [[100, 4, 1], [101, 0, 0]], 'in the minute its burst was counted in');
+  a.removeAllListeners();
+});
+
+test('too few channels to tell static: it says so, not none', () => {
+  const a = stormAgent(2);
+  const h = new History(a, { now: () => 100 * MINUTE }).load();
+  a.on('burst-outcome', h.onOutcome);
+  h.levels();
+  a.emit('burst-outcome', { key: 's0', receiver: 'S0', t: 100 * MINUTE, read: nothing });
+  assert.deepEqual(h.get(0).rx.find(r => r.key === 's0').rows[0].slice(6), [1, 0, 0, null]);
+  a.removeAllListeners();
+});
+
+test('a history from before 0.51 is kept as it was, and the new counts begin at the next minute', () => {
+  const a = stormAgent();
+  let now = 100 * MINUTE + 30000;
+  const old = [[99 * MINUTE, 5, 4, -50, 3, 1, 2], [100 * MINUTE, 2, 1, -50, 1, 0, 1]];
+  fs.writeFileSync(path.join(a.dataDir, 'history.json'), JSON.stringify({ sys: [], rx: { s0: { name: 'S0', unit: 'dBFS', rows: old } } }));
+  const h = new History(a, { now: () => now }).load();
+  a.on('reading', h.onReading); a.on('burst-outcome', h.onOutcome);
+  h.levels();
+  a.emit('reading', { receiverKey: 's0', receiver: 'S0', kind: 'Rainfall', station: { id: 1 } });
+  a.emit('burst-outcome', { key: 's0', receiver: 'S0', t: now, read: nothing });
+  let rows = h.get(0).rx.find(r => r.key === 's0').rows;
+  assert.deepEqual(rows, [old[0], [100 * MINUTE, 2, 2, -50, 2, 0, 2]], 'the minute the old version began stays seven long');
+  assert.equal(h.get(0).countedSince, 101 * MINUTE);
+  now += MINUTE;
+  a.emit('reading', { receiverKey: 's0', receiver: 'S0', kind: 'Rainfall', station: { id: 1 } });
+  h.save();
+  const again = new History(a, { now: () => now + MINUTE }).load();
+  rows = again.get(0).rx.find(r => r.key === 's0').rows;
+  assert.deepEqual(rows[2], [101 * MINUTE, 0, 1, null, 1, 0, 0, 1, 0, 0]);
+  assert.equal(again.get(0).countedSince, 101 * MINUTE, 'kept through a restart');
+  a.removeAllListeners();
 });

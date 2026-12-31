@@ -377,7 +377,7 @@ const WINDOWS = { '30m': { ms: 30 * MIN, bucket: MIN, text: 'the last 30 min' },
   '24h': { ms: 24 * 60 * MIN, bucket: 15 * MIN, text: 'the last 24 h' } };
 try { const w = localStorage.getItem('rpi-alert.win'); if (WINDOWS[w]) S.win = w; } catch (_) {}
 if (!S.win) S.win = '30m';
-S.hist = { sys: [], rx: new Map(), cores: null, lastT: 0 };
+S.hist = { sys: [], rx: new Map(), cores: null, lastT: 0, countedSince: null };
 
 // The stretch of time every chart shows: the window chosen, ending now, or the
 // stretch dragged across the This Pi chart (S.zoom, until double-clicked away).
@@ -404,7 +404,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest && e.targ
 function mergeRows(have, rows) {
   if (!rows.length) return have;
   const from = rows[0][0];
-  const keep = have.filter(p => p[0] < from && p[0] >= Date.now() - 24 * 60 * MIN);
+  const keep = have.filter(p => p[0] < from && p[0] >= Date.now() - 25 * 60 * MIN);
   return keep.concat(rows);
 }
 
@@ -412,6 +412,7 @@ async function loadHistory() {
   try {
     const h = await api('/api/history' + (S.hist.lastT ? '?since=' + S.hist.lastT : ''));
     S.hist.cores = h.cores;
+    S.hist.countedSince = h.countedSince || null;
     S.hist.sys = mergeRows(S.hist.sys, h.sys);
     for (const r of h.rx) {
       const was = S.hist.rx.get(r.key);
@@ -420,7 +421,9 @@ async function loadHistory() {
     let last = 0;
     for (const p of S.hist.sys) last = Math.max(last, p[0]);
     for (const r of S.hist.rx.values()) if (r.rows.length) last = Math.max(last, r.rows[r.rows.length - 1][0]);
-    S.hist.lastT = last;
+    // The minute before comes again too: static at the turn of a minute is
+    // told from the burst that comes just after it.
+    S.hist.lastT = Math.max(0, last - MIN);
     renderCharts(true);
   } catch (_) {}
 }
@@ -815,31 +818,15 @@ function renderNf(box, d) {
 // every core busy dashed at 100 %; under it the readings that came in, a bar a
 // few minutes: every message (reading) decoded from a station in Flood-Net's
 // list, every one from a station not in it (lighter), and bursts that decoded
-// nothing (red). Messages, not bursts, because a burst can carry two or three
+// nothing (red), those on three or more channels at the same instant apart
+// from the rest, as static (pink, 0.51). Over them two lines on an axis of
+// their own, how many of those messages were rain and how many water level in
+// the 20 minutes up to then: rain climbs first. Messages, not bursts, because a burst can carry two or three
 // (a repeater's), and messages are what Flood-Net's totals count. The bursts
 // heard on air are a figure beside the chart. A point a minute from the
-// agent's history (lib/history.js), kept through restarts.
-const PKT = [
-  ['known', 'messages from a station in Flood-Net\'s list', '--ok', 1],
-  ['unknown', 'messages from a station not in the list', '--ok', 0.42],
-  ['unchecked', 'messages from before this version, station not checked', '--dim', 0.55],
-  ['failed', 'bursts that decoded nothing', '--bad', 0.8],
-];
-// Every receiver's rows as [t, known, unknown, unchecked, failed, bursts]. A
-// row seven long (0.31 on) counts each of them itself. An older row has only
-// its readings to count messages by, and its failed bursts are worked out: in
-// 0.28 to 0.30 known and unknown were one a burst, so bursts less those; before
-// that, bursts less readings (an undercount, a burst can carry several).
-function packetRows() {
-  const out = [];
-  for (const r of S.hist.rx.values()) for (const p of r.rows) {
-    const bursts = p[1] || 0;
-    if (p.length >= 7) { out.push([p[0], p[4] || 0, p[5] || 0, 0, p[6] || 0, bursts]); continue; }
-    const per = p.length >= 6 ? (p[4] || 0) + (p[5] || 0) : p[2] || 0;
-    out.push([p[0], 0, 0, p[2] || 0, bursts > 0 ? Math.max(0, bursts - per) : 0, bursts]);
-  }
-  return out;
-}
+// agent's history (lib/history.js), kept through restarts. The sums behind it
+// are web/packets.js.
+const { PKT, ROLL, packetRows, reportLines } = Packets;
 const BINS = [1, 2, 5, 10, 15, 30, 60].map(m => m * MIN);
 
 function renderPi() {
@@ -856,20 +843,34 @@ function renderPi() {
   const pctMax = Math.max(100, Math.ceil(Math.max(0, ...inView.map(p => loadPct(p[2]) || 0)) / 25) * 25);
   const memPct = sy.memMb ? Math.round((1 - sy.memMb.free / sy.memMb.total) * 100) : null;
   const bin = BINS.find(b => (t1 - t0) / b <= 90) || 60 * MIN;
-  const rows = packetRows();
-  const sums = [0, 0, 0, 0];
-  for (const r of rows) if (r[0] >= t0 && r[0] <= t1) for (let i = 0; i < 4; i++) sums[i] += r[i + 1];
+  const rows = packetRows([...S.hist.rx.values()].map(r => r.rows));
+  const lines20 = reportLines(rows, sys, S.hist.countedSince, Date.now());
+  const sums = [0, 0, 0, 0, 0];
+  let toldStatic = false, counted = null, rain = 0, level = 0;
+  for (const r of rows) if (r[0] >= t0 && r[0] <= t1) {
+    for (let i = 0; i < 5; i++) sums[i] += r[i + 1] || 0;
+    if (r[5] != null) toldStatic = true;
+    if (r[7] != null) { rain += r[7]; level += r[8]; counted = counted == null ? r[0] : Math.min(counted, r[0]); }
+  }
   const pin = sums[0] + sums[1] + sums[2];
   let onAir = 0;
-  for (const r of rows) if (r[0] >= t0 && r[0] <= t1) onAir += r[5];
+  for (const r of rows) if (r[0] >= t0 && r[0] <= t1) onAir += r[6];
   const now = [];
   now.push([sy.tempC != null ? 'Temperature ' + sy.tempC + ' °C' : 'Temperature not reported', hot(sy.tempC)]);
   now.push(['Load ' + (sy.load ? loadPct(sy.load[0]) + ' % of ' + cores + ' cores' : '—'), '--accent']);
   now.push(['Memory ' + (memPct != null ? memPct + ' %' : '—'), '--alert2']);
   // Readings and bursts are two different counts, so each says which it is.
   const pnow = [['Readings ' + pin, '--text']];
-  PKT.forEach(([k, , cc, a], i) => { if (k !== 'failed' && (sums[i] || k !== 'unchecked')) pnow.push([['in the list', 'not in it', 'older'][i] + ' ' + sums[i], a < 1 ? Charts.alpha(cc, Math.max(a, 0.7)) : cc]); });
-  pnow.push(['· Bursts ' + onAir, '--dim'], ['did not decode ' + sums[3], '--bad']);
+  PKT.forEach(([k, , cc, a], i) => { if (i < 3 && (sums[i] || k !== 'unchecked')) pnow.push([['in the list', 'not in it', 'older'][i] + ' ' + sums[i], a < 1 ? Charts.alpha(cc, Math.max(a, 0.7)) : cc, 'bar']); });
+  pnow.push(['· Bursts ' + onAir, '--dim'], ['did not decode ' + sums[3], '--bad', 'bar']);
+  if (toldStatic) pnow.push(['static ' + sums[4], '--static', 'bar']);
+  if (counted != null) {
+    const w = c.clientWidth < 520 ? ' ' : ' reports ';
+    pnow.push(['rain' + w + rain, '--accent', 'line'], ['level' + w + level, '--warn', 'line']);
+  }
+  let top20 = 1;
+  for (const p of lines20) if (p[1] != null && p[0] >= t0 && p[0] <= t1 + MIN) top20 = Math.max(top20, p[1], p[2]);
+  const step20 = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000].find(s => top20 / s <= 2.5) || 2000;
   TimePlot.draw(c, { t0, t1, lanes: [
     { weight: 1.25, title: 'Health', now, axes: [
       { side: 'left', min: tLo, max: tHi, step: tHi - tLo > 40 ? 20 : 10, fmt: v => v + '°', color: '--ok',
@@ -879,8 +880,11 @@ function renderPi() {
         lines: [{ pts: sys.map(p => [p[0], p[3]]), color: '--alert2', width: 1.4 }, { pts: sys.map(p => [p[0], loadPct(p[2])]), color: '--accent', fill: true }],
         refs: [{ v: 100, color: '--accent', label: 'every core busy' }] },
     ] },
-    { weight: 1, title: 'Readings', now: pnow, axes: [],
-      stacks: { bin, rows: rows.map(r => r.slice(0, 5)), colors: PKT.map(([, , cc, a]) => a < 1 ? Charts.alpha(cc, a) : cc) } },
+    { weight: 1, title: 'Readings', now: pnow,
+      axes: !lines20.some(p => p[1] != null && p[0] >= t0 && p[0] <= t1 + MIN) ? [] : [{ side: 'right', min: 0, max: Math.ceil(top20 / step20) * step20, step: step20, fmt: v => String(v), color: '--dim',
+        title: 'lines: reports in ' + ROLL + ' min',
+        lines: [{ pts: lines20.map(p => [p[0], p[2]]), color: '--warn', width: 1.7, edge: true }, { pts: lines20.map(p => [p[0], p[1]]), color: '--accent', width: 1.7, edge: true }] }],
+      stacks: { bin, rows: rows.map(r => r.slice(0, 6)), colors: PKT.map(([, , cc, a]) => a < 1 ? Charts.alpha(cc, a) : cc) } },
   ] });
   TimePlot.wire(c, {
     zoom: (a, b) => setZoom([a, b]),
@@ -892,18 +896,21 @@ function renderPi() {
       if (best && Math.abs(best[0] - t) < Math.max(3 * MIN, (t1 - t0) / 80)) {
         lines.push(Charts.hhmm(best[0]) + (best[1] != null ? ' · ' + best[1] + ' °C' : '') + (best[2] != null ? ' · load ' + loadPct(best[2]) + ' %' : '') + (best[3] != null ? ' · memory ' + best[3] + ' %' : ''));
       }
-      const b0 = Math.floor(t / bin) * bin, a = [0, 0, 0, 0, 0];
-      for (const r of rows) if (r[0] >= b0 && r[0] < b0 + bin) for (let i = 0; i < 5; i++) a[i] += r[i + 1];
+      const b0 = Math.floor(t / bin) * bin, a = [0, 0, 0, 0, 0, 0];
+      for (const r of rows) if (r[0] >= b0 && r[0] < b0 + bin) for (let i = 0; i < 6; i++) a[i] += r[i + 1] || 0;
       const n = a[0] + a[1] + a[2];
       lines.push(Charts.hhmm(b0) + '–' + Charts.hhmm(b0 + bin) + ': ' + (n ? n + ' reading' + (n === 1 ? '' : 's') : 'no readings'));
       PKT.forEach(([, words], i) => { if (a[i]) lines.push('  ' + a[i] + ' ' + words); });
-      if (a[4]) lines.push('  ' + a[4] + ' bursts heard on air');
+      if (a[5]) lines.push('  ' + a[5] + ' bursts heard on air');
+      let l20 = null;
+      for (const p of lines20) if (p[1] != null && (!l20 || Math.abs(p[0] - t) < Math.abs(l20[0] - t))) l20 = p;
+      if (l20 && Math.abs(l20[0] - t) <= Math.max(MIN, (t1 - t0) / 200)) lines.push('In the ' + ROLL + ' min to ' + Charts.hhmm(l20[0]) + ': ' + l20[1] + ' rain and ' + l20[2] + ' level reports');
       return lines.join('\n');
     },
   });
   // The last day under it, the stretch shown marked.
   const day1 = Date.now(), day0 = day1 - 24 * 60 * MIN, dbin = 15 * MIN, dm = new Map();
-  for (const r of rows) { if (r[0] < day0) continue; const k = Math.floor(r[0] / dbin) * dbin; dm.set(k, (dm.get(k) || 0) + r[1] + r[2] + r[3] + r[4]); }
+  for (const r of rows) { if (r[0] < day0) continue; const k = Math.floor(r[0] / dbin) * dbin; dm.set(k, (dm.get(k) || 0) + r[1] + r[2] + r[3] + r[4] + (r[5] || 0)); }
   TimePlot.brush($('#pi-brush'), { t0: day0, t1: day1, bin: dbin, bars: [...dm.entries()], sel: [t0, t1], right: 44,
     pick: (a, b) => setZoom([a, b]), reset: () => setZoom(null) });
   const z = $('#pi-zoomed');
@@ -916,6 +923,10 @@ function renderPi() {
   if (p && p.throttledNow) notes.push('⚠ Slowed down (throttled) now.');
   else if (p && p.throttledSinceBoot) notes.push('Throttled at some point since boot.');
   notes.push(sys.length < 3 ? 'The chart fills in a point a minute.' : 'A point a minute, the last day kept through restarts. Readings: ' + Math.round(bin / MIN) + ' min a bar.');
+  // What the lines and the pink start from, while the stretch shown goes back further.
+  const from = Math.max(S.hist.countedSince || 0, 0);
+  if (from > t0 + bin) notes.push('Rain, level and static counted since ' + Charts.hhmm(from) + '.');
+  if (counted != null && !toldStatic && sums[3]) notes.push('Static is told only where the Pi hears 3 or more channels.');
   notes.push('Drag across the chart to zoom in, double-click to go back.');
   $('#pi-note').textContent = notes.join(' ');
 }

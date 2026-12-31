@@ -1,6 +1,6 @@
 :root {
   --bg: #0b1520; --panel: #122131; --panel2: #18293c; --line: #24394f; --text: #e6eef5; --dim: #8ea3b6;
-  --accent: #5fc3ff; --ok: #3fb68b; --warn: #e6b450; --bad: #ef6b6b; --alert2: #b48cff; --alert: #5fc3ff;
+  --accent: #5fc3ff; --ok: #3fb68b; --warn: #e6b450; --bad: #ef6b6b; --alert2: #b48cff; --alert: #5fc3ff; --static: #ff3fa4;
   --stick1: #5fc3ff; --stick2: #ff9f43; --stick3: #ea6fd3; --stick4: #8fd14f;
   --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
@@ -8,7 +8,7 @@
 @media (prefers-color-scheme: light) {
   :root:not(.kiosk) {
     --bg: #f3f6f9; --panel: #ffffff; --panel2: #eef3f7; --line: #d6e0e8; --text: #12212e; --dim: #5b6f80;
-    --accent: #0a78c2; --ok: #1f8a5f; --warn: #a86b00; --bad: #c33; --alert2: #7a4fd0; --alert: #0a78c2;
+    --accent: #0a78c2; --ok: #1f8a5f; --warn: #a86b00; --bad: #c33; --alert2: #7a4fd0; --alert: #0a78c2; --static: #e6007e;
     --stick1: #0a78c2; --stick2: #c46500; --stick3: #b0359a; --stick4: #4f8a1a;
   }
 }
@@ -457,6 +457,8 @@ ul.paths li { display: flex; flex-wrap: wrap; justify-content: space-between; ga
 
 .pi-card canvas.pi-plot { width: 100%; height: 330px; display: block; touch-action: pan-y; cursor: crosshair; }
 .kiosk .pi-card canvas.pi-plot { height: 380px; }
+/* A phone's words over the Readings lane take more lines (0.51): the room comes from here, not the lanes. */
+@media (max-width: 560px) { html:not(.kiosk) .pi-card canvas.pi-plot { height: 380px; } }
 .pi-card canvas.pi-brush { width: 100%; height: 40px; display: block; margin-top: 6px; cursor: ew-resize; touch-action: pan-y; }
 .zoomed { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); }
 .pi-card .card-head { flex-wrap: wrap; gap: 8px; }
