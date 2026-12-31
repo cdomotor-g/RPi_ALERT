@@ -4,7 +4,8 @@
 //
 //   * Every row of the burst list has four lights, one a stage.
 //   * The four cards that count them stand side by side (web/grid.js), and light
-//     in a burst's own colour as it reaches each.
+//     in a burst's own colour as it reaches each. So do ALERT and ALERT2 (0.50), whichever
+//     the burst was: its +1 comes in the same colour. A repeat lights its card with no +1.
 //   * On a wide screen each of the newest bursts has a track of its own, in the
 //     colour and the lane it keeps as it ages: from its row straight up to the Heard card,
 //     and down to its bars in Heard, by kind. Just under Heard it splits (0.49): a
@@ -90,6 +91,14 @@ const Journey = (function () {
     return [[x, y], [x, by], [bx, by], [bx, g.foot + 1]];
   }
 
+  // How much of what a card is owed a burst brings with it: its own readings of that
+  // protocol, but no more than the count went up by (a repeat's did not), and all of it
+  // when the burst does not say which readings were its own.
+  function share(owed, who, p) {
+    const n = (who || []).filter(w => w.protocol === p.toLowerCase()).length;
+    return Math.min(owed || 0, n || owed || 0);
+  }
+
   // Down to one bar: along the lane's own level under the cards, then to its
   // place over the bar. s: { cx, w, y } the bar's middle, width and top.
   function down(j, x, y, s, g) {
@@ -97,7 +106,7 @@ const Journey = (function () {
     return [[x, y], [x, by], [bx, by], [bx, s.y]];
   }
 
-  return { LANES, NAMES, lights, words, pathOf, protos, up, side, down };
+  return { LANES, NAMES, lights, words, pathOf, protos, share, up, side, down };
 })();
 if (typeof module === 'object' && module.exports) module.exports = Journey;
 
@@ -210,8 +219,8 @@ if (typeof window !== 'undefined') (function () {
   // ── a burst on its way ────────────────────────────────────────────────────
 
   const colourOf = (b) => { const n = S.leadCols && S.leadCols.get(CloseUp.key(b)); return n == null ? 'var(--text)' : 'var(--lead' + n + ')'; };
-  function lightCard(i, c) {
-    const el = cardOf(CARDS[i]);
+  function lightCard(i, c) { light(cardOf(CARDS[i]), c); }
+  function light(el, c) {
     if (!el || document.hidden) return;
     flare(el, 'jglow');
     const g = el.querySelector(':scope > .jglow');
@@ -219,6 +228,28 @@ if (typeof window !== 'undefined') (function () {
     g.style.setProperty('--c', c);
     // The Pi's own screen: lit, then out, with no fade to draw.
     if (KIOSK) setTimeout(() => g.remove(), 1200);
+  }
+  const looseNow = () => (S.status && S.status.counts && S.status.counts.loose) || 0;
+  // The ALERT or ALERT2 card's count went up (web/board.js): the burst that did it is
+  // on its way, and brings the light and the +1 with it. false for a reading that came
+  // with no burst (a radio that hands over only the words), and away from the
+  // Overview, where no burst has a colour: the card shows those at once, in white.
+  // What no burst comes for is dropped, not shown late.
+  window.cardOwed = function (el, n) {
+    if (S.tab !== 'dash' || (T.loose != null && looseNow() > T.loose)) return false;
+    el._owed = (el._owed || 0) + n;
+    clearTimeout(el._owedT); el._owedT = setTimeout(() => { el._owed = 0; }, 8000);
+    return true;
+  };
+  function lightProto(p, b, c) {
+    const el = cardOf(p);
+    if (!el || document.hidden) return;
+    const n = Journey.share(el._owed, burstWho(b), p);
+    light(el, c);
+    if (!n) return;
+    el._owed -= n;
+    flare(el, 'splus', '+' + n.toLocaleString('en-AU'));
+    el.querySelector(':scope > .splus').style.setProperty('--c', c);
   }
   // A dot along a path of the page, once.
   function ride(pts, c, ms) {
@@ -261,6 +292,9 @@ if (typeof window !== 'undefined') (function () {
       renderCharts(true);
       const c = colourOf(b), g = track();
       if (g) { for (const p of g._downs) ride(p, c, 950); for (const p of g._sides) ride(p.slice(1), c, 800); }
+      // As its dot gets there, or, with no branch to ride, along with Decoded.
+      const ps = Journey.protos(burstWho(b), b.read), late = g && g._sides.length && !still() ? 740 : 560;
+      setTimeout(() => { for (const p of ps) lightProto(p, b, c); }, late);
       hop(0, c, g); await pause(560); lightCard(1, c); await pause(250);
       if (!b.send || !b.send.q) return;
       hop(1, c); await pause(560); lightCard(2, c); waitingDots(); await pause(250);
@@ -276,6 +310,7 @@ if (typeof window !== 'undefined') (function () {
   // On the Waiting card, a dot for each coloured burst that is waiting now; with no
   // tracks to branch, one on ALERT or ALERT2 for each that was that.
   function waitingDots() {
+    T.loose = looseNow();       // the cards have been written (renderGrid in board.js)
     const coloured = S.leadCols ? S.bursts.slice(0, 60).filter(b => S.leadCols.has(CloseUp.key(b))) : [];
     dotsOn('Waiting to send', coloured.filter(b => b.send && (b.send.st || 0) + (b.send.rf || 0) < b.send.q));
     const of = window.tracksOn() ? [] : coloured.map(b => [b, Journey.protos(burstWho(b), b.read)]);

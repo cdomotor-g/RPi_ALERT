@@ -369,7 +369,7 @@ function gridCells(box, cells, of) {
     const was = (name, v) => { const o = el.dataset[name]; el.dataset[name] = String(v); return fresh && o != null && o !== String(v) ? o : null; };
     if (c.n != null) {
       const o = was('n', c.n);
-      if (o != null && c.n > Number(o)) { if (!c.j) flare(el, 'sglow'); flare(el, 'splus', '+' + (c.n - Number(o)).toLocaleString('en-AU')); }
+      if (o != null && c.n > Number(o) && !(c.own && typeof cardOwed === 'function' && cardOwed(el, c.n - Number(o)))) { if (!c.j) flare(el, 'sglow'); flare(el, 'splus', '+' + (c.n - Number(o)).toLocaleString('en-AU')); }
     }
     if (c.turn != null) {
       const o = was('t', c.turn), svg = si.firstElementChild;

@@ -26,6 +26,7 @@
 //          now: a word or two in the state's colour, at the start of sub, st: 'ok' | 'warn' | 'bad' | '', tip, icon, cls,
 //          n: a count (the cell glows when it goes up), j: a stage of the journey (web/journey.js
 //          lights it, in the burst's own colour, so it does not glow by itself as well),
+//          own: (0.50) the same for ALERT and ALERT2: the burst lights it and brings its +1, when it gets there,
 //          pulse: (the icon rings when this changes; 'minute': once a minute too), turn: (the icon turns over when this goes down) }]
 
 (function (root, factory) {
@@ -165,9 +166,9 @@
           + '\nSet aside: Flood-Net keeps these apart as noise, because of the transmitter they came through.'
           + '\nRefused: Flood-Net could not take them.' + same + out.tip },
       stationList(s, x),
-      { k: 'ALERT', icon: 'alert', cls: 'i-alert', ...n('alert'), side: text, sub: w ? [pct(w.alert, w.readings), some('twice', 'heard twice')].filter(Boolean).join(' · ') : '',
+      { k: 'ALERT', icon: 'alert', cls: 'i-alert', own: true, ...n('alert'), side: text, sub: w ? [pct(w.alert, w.readings), some('twice', 'heard twice')].filter(Boolean).join(' · ') : '',
         tip: 'Readings heard on legacy ALERT ' + text + '. Heard twice: the same reading, on a second channel as well.' + same },
-      { k: 'ALERT2', icon: 'alert2', cls: 'i-alert2', ...n('alert2'), side: text, sub: w ? [pct(w.alert2, w.readings), some('twice2', 'heard twice'), some('held', 'set aside as noise')].filter(Boolean).join(' · ') : '',
+      { k: 'ALERT2', icon: 'alert2', cls: 'i-alert2', own: true, ...n('alert2'), side: text, sub: w ? [pct(w.alert2, w.readings), some('twice2', 'heard twice'), some('held', 'set aside as noise')].filter(Boolean).join(' · ') : '',
         tip: 'Readings heard on ALERT2 ' + text + '. Heard twice: the same reading, on a second channel as well. Set aside as noise: Flood-Net keeps apart what comes through a transmitter it does not trust.' + same },
       version(s, x), thisPi(s, x), temperature(s), power(s), clock(s), location(s), also(s),
     ];

@@ -624,13 +624,11 @@ html:not(.tracks) .stat.i-alert, html:not(.tracks) .stat.i-alert2 { padding-bott
 .stat .sglow { position: absolute; inset: 0; z-index: 1; border-radius: 6px; pointer-events: none;
   box-shadow: 0 0 0 2px var(--text), 0 0 18px 2px color-mix(in srgb, var(--text) 45%, transparent);
   background: color-mix(in srgb, var(--text) 8%, transparent); animation: glowfade 1.6s ease-out forwards; }
-.stat.i-alert2 .sglow { box-shadow: 0 0 0 2px var(--alert2), 0 0 18px 2px color-mix(in srgb, var(--alert2) 55%, transparent);
-  background: color-mix(in srgb, var(--alert2) 12%, transparent); }
-.stat.i-alert .sglow { box-shadow: 0 0 0 2px var(--alert), 0 0 18px 2px color-mix(in srgb, var(--alert) 50%, transparent);
-  background: color-mix(in srgb, var(--alert) 10%, transparent); }
 .stat .splus { position: absolute; right: 40px; top: 9px; z-index: 2; font-weight: 700; font-size: .95em; color: var(--text); pointer-events: none;
   font-variant-numeric: tabular-nums; animation: plusup 1.8s ease-out forwards; }
-.stat.i-alert2 .splus { color: var(--alert2); } .stat.i-alert .splus { color: var(--alert); }
+/* A burst brings ALERT or ALERT2 its +1 in its own colour (0.50); with no burst it is white. */
+.stat.i-alert .splus, .stat.i-alert2 .splus { color: var(--c, var(--text)); }
+@media (prefers-color-scheme: light) { :root:not(.kiosk) .stat .splus { color: color-mix(in srgb, var(--c, var(--text)) 72%, #000); } }
 .stat .si .spulse { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--ok); pointer-events: none;
   animation: pulsering 1.2s ease-out forwards; }
 .kinds-plot .kglow { animation: glowfade 1.6s ease-out forwards; pointer-events: none; }

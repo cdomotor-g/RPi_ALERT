@@ -70,6 +70,21 @@ test('which protocol a burst was, and none guessed', () => {
   assert.deepEqual(J.protos([{ protocol: null }], { decoded: 1 }), [], 'a reading that does not say');
 });
 
+test('a burst brings a card the +1 of its own readings, and a repeat none', () => {
+  const a = { protocol: 'alert' }, a2 = { protocol: 'alert2' };
+  assert.equal(J.share(1, [a], 'ALERT'), 1);
+  assert.equal(J.share(3, [a2, a2], 'ALERT2'), 2, 'the third is another burst\'s');
+  assert.equal(J.share(1, [a, a2], 'ALERT2'), 1, 'both in one burst');
+  assert.equal(J.share(0, [a], 'ALERT'), 0, 'heard before: the count did not move');
+  assert.equal(J.share(undefined, [a], 'ALERT'), 0);
+  assert.equal(J.share(2, [], 'ALERT'), 2, 'a burst that does not say');
+});
+
+test('ALERT and ALERT2 have no colour of their own to flash in', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../web/style.css'), 'utf8');
+  assert.doesNotMatch(css, /\.i-alert2? \.(sglow|splus)[^}]*var\(--alert2?\)/);
+});
+
 test('the branch turns off under Heard and ends in its own place on the card', () => {
   const g = { foot: 227, pitch: 3 }, card = { cx: 145 }, X = (j) => 570 + j * 3.5, all = [];
   for (let j = 0; j < J.LANES; j++) {

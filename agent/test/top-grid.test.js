@@ -27,6 +27,8 @@ test('fourteen cells, in the same places whatever the state', () => {
   const bare = TopGrid.cells({}, {});
   assert.deepEqual(bare.map(c => c.k), names);
   for (const c of bare.concat(TopGrid.cells(status(), ext()))) { assert.ok(c.icon, c.k + ' has an icon'); assert.ok(c.tip, c.k); assert.ok(c.v != null && c.v !== '', c.k); }
+  // The two that a burst lights in its own colour, without a stage of the journey.
+  assert.deepEqual(TopGrid.cells(status(), ext()).filter(c => c.own).map(c => c.k), ['ALERT', 'ALERT2']);
   // Every cell has something that moves its icon or makes it glow.
   for (const c of TopGrid.cells(status(), ext())) assert.ok(c.n != null || c.pulse != null || c.turn != null, c.k + ' is animated');
 });
