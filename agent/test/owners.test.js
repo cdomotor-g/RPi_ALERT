@@ -41,7 +41,7 @@ test('the station index carries the owner and its logo', () => {
     { id: 'a', name: 'Cannery Ck AL', station_number: '540468', alert_ids: { rainfall: 1843 } },
     { id: 'b', name: 'Nobody AL', station_number: '1', alert_ids: { rainfall: 1844 } },
   ] }, { 540468: 'Brisbane City Council' });
-  assert.strictEqual(idx.v, 4);
+  assert.strictEqual(idx.v, 5);
   assert.strictEqual(idx.stations[0].owner, 'Brisbane City Council');
   assert.strictEqual(idx.stations[0].logo, 'brisbane');
   assert.ok(!('owner' in idx.stations[1]) && !('logo' in idx.stations[1]));

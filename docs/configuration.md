@@ -20,7 +20,13 @@ Six tabs, the first what the Pi's own screen shows:
   the Pi is doing. Then the radio picture (spectrum, waterfall and the bursts beside it) and this
   Pi's temperature, load and memory, with a **row per station and a square per hour** over the last
   day, the regular stations that have gone quiet first; the readings heard, by kind, each bar split
-  into legacy ALERT and ALERT2. On a wide screen all of that fits the browser's window, whatever its
+  into legacy ALERT and ALERT2. **Filter buttons** beside the time buttons choose what the readings
+  chart and the readings by kind count: a logo for each owner (and *All* and *None*), *Flood sensors
+  only* (no pump stations, and nothing the station list does not know), rain, level, battery or
+  other, ALERT or ALERT2, *Listed only*, and *Count once* for a reading heard twice. *Filtered ✕*
+  shows while anything is left out, and a press on it counts everything again; the choice is kept in
+  the browser, and the numbers at the top are never filtered. The Pi keeps the last day's counts for
+  them in `<data>/sift.json`. On a wide screen all of that fits the browser's window, whatever its
   size or zoom. The trace over the close-up is live, four times a
   second while a page shows it, and each of those is a line of the waterfall under it (the Pi's own
   screen keeps to one every 2 s, and a line a second). Below: each receiver's state (for a

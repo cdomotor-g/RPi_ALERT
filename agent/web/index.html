@@ -93,13 +93,17 @@
     <!-- This Pi: its health and the readings that came in, on one time axis. -->
     <div class="card pi-card" id="pi-card">
       <div class="card-head">
-        <h2>This Pi <span class="dim small" id="pi-now"></span></h2>
-        <div class="head-actions">
+        <h2>This Pi <span class="dim small" id="pi-now"></span> <button type="button" class="sf-sign" data-sf="clear" hidden>Filtered <b>✕</b></button></h2>
+        <div class="head-actions sf-head">
           <span class="zoomed small" id="pi-zoomed" hidden></span>
+          <div class="sf-own" id="sf-own" role="group" aria-label="Owners counted in the two charts"></div>
           <div class="seg" role="group" aria-label="Time shown in the charts">
             <button type="button" data-win="30m">30 min</button><button type="button" data-win="6h">6 h</button><button type="button" data-win="24h">24 h</button>
           </div>
         </div>
+        <!-- Which readings this chart and Heard, by kind count (web/filters.js). -->
+        <div class="sf-row"><div class="sf-kind" id="sf-kind" role="group" aria-label="Readings counted in the two charts"></div></div>
+        <div class="sf-pop" id="sf-pop" hidden></div>
       </div>
       <canvas id="pi-c" class="chart pi-plot" aria-label="This Pi's temperature, load and memory, and the readings that came in"></canvas>
       <canvas id="pi-brush" class="chart pi-brush" aria-label="The last day: drag on it to pick a stretch"></canvas>
@@ -117,9 +121,9 @@
     <!-- Heard, by kind (web/kinds.js, lib/heard.js kinds()): the readings in This Pi's window, counted. -->
     <div class="card kinds-card" id="kinds-card">
       <div class="card-head">
-        <h2>Heard, by kind <span class="dim small" id="kinds-sub"></span></h2>
+        <h2>Heard, by kind <span class="dim small" id="kinds-sub"></span> <button type="button" class="sf-sign" data-sf="clear" hidden>Filtered <b>✕</b></button></h2>
         <div class="kinds-key dim small" title="Legacy ALERT keeps each bar's own colour; the ALERT2 readings in it are its purple part"><i></i>ALERT2 part of each bar</div>
-        <div class="legend dim small" title="The time this card counts is the one picked on This Pi: 30 min, 6 h or 24 h, or a stretch dragged across its chart">follows This Pi's time</div>
+        <div class="legend dim small" title="The time this card counts is the one picked on This Pi: 30 min, 6 h or 24 h, or a stretch dragged across its chart">follows This Pi's time and filters</div>
       </div>
       <div class="kinds-plot" id="kinds-plot"></div>
       <div class="dim small" id="kinds-note"></div>
@@ -664,9 +668,11 @@
 <script src="closeup.js"></script>
 <script src="livetrace.js"></script>
 <script src="packets.js"></script>
+<script src="sift.js"></script>
 <script src="journey.js"></script>
 <script src="app.js"></script>
 <script src="board.js"></script>
 <script src="kinds.js"></script>
+<script src="filters.js"></script>
 </body>
 </html>

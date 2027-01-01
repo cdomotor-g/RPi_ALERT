@@ -424,8 +424,22 @@ async function loadHistory() {
     // The minute before comes again too: static at the turn of a minute is
     // told from the burst that comes just after it.
     S.hist.lastT = Math.max(0, last - MIN);
-    renderCharts(true);
+    if (S.filter) await loadSifted(); else renderCharts(true);
   } catch (_) {}
+}
+
+// The day's minutes again, with only the readings the filter buttons let
+// through (web/filters.js, lib/sift.js): [t, in the list, not in it, rain, level].
+S.sifted = null;
+async function loadSifted() {
+  const f = S.filter ? JSON.stringify(S.filter) : '', had = S.sifted && S.sifted.key === f ? S.sifted : null;
+  if (!f) { S.sifted = null; renderCharts(true); return; }
+  try {
+    const h = await api('/api/heard/minutes?f=' + encodeURIComponent(f) + (had && had.rows.length ? '&since=' + had.rows[had.rows.length - 1][0] : ''));
+    if (f !== (S.filter ? JSON.stringify(S.filter) : '')) return;      // another button was pressed meanwhile
+    S.sifted = { key: f, since: h.since, rows: mergeRows(had ? had.rows : [], h.rows) };
+  } catch (_) { if (!had) S.sifted = { key: f, since: null, rows: [], failed: true }; }
+  renderCharts(true);
 }
 
 // A receiver's bursts and readings in buckets across the window: [{ t, b, d }].
@@ -507,7 +521,7 @@ function renderCharts(now) {
 function drawCharts() {
   if (S.tab === 'dash') fitWide();
   $$('[data-win]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.win === S.win)));
-  if (S.tab === 'dash') { drawRadio(); renderRxList(); renderPi(); renderLastBursts(); if (typeof renderOverviewExtras === 'function') renderOverviewExtras(); if (typeof renderKinds === 'function') renderKinds(); }
+  if (S.tab === 'dash') { drawRadio(); renderRxList(); renderPi(); renderLastBursts(); if (typeof renderOverviewExtras === 'function') renderOverviewExtras(); if (typeof renderKinds === 'function') renderKinds(); if (typeof Filters !== 'undefined') Filters.load(); }
   if (S.tab === 'bursts') { renderBursts(); renderBurstRows(); }
 }
 
@@ -843,8 +857,10 @@ function renderPi() {
   const pctMax = Math.max(100, Math.ceil(Math.max(0, ...inView.map(p => loadPct(p[2]) || 0)) / 25) * 25);
   const memPct = sy.memMb ? Math.round((1 - sy.memMb.free / sy.memMb.total) * 100) : null;
   const bin = BINS.find(b => (t1 - t0) / b <= 90) || 60 * MIN;
-  const rows = packetRows([...S.hist.rx.values()].map(r => r.rows));
-  const lines20 = reportLines(rows, sys, S.hist.countedSince, Date.now());
+  // Through the filter buttons: only readings, as a burst that decoded nothing has no owner or type to go by.
+  const sift = S.filter ? S.sifted || { rows: [], since: null } : null, since = sift ? sift.since : S.hist.countedSince;
+  const rows = sift ? sift.rows.map(r => [r[0], r[1], r[2], 0, 0, null, 0, r[3], r[4]]) : packetRows([...S.hist.rx.values()].map(r => r.rows));
+  const lines20 = reportLines(rows, sys, since, Date.now());
   const sums = [0, 0, 0, 0, 0];
   let toldStatic = false, counted = null, rain = 0, level = 0;
   for (const r of rows) if (r[0] >= t0 && r[0] <= t1) {
@@ -861,8 +877,8 @@ function renderPi() {
   now.push(['Memory ' + (memPct != null ? memPct + ' %' : '—'), '--alert2']);
   // Readings and bursts are two different counts, so each says which it is.
   const pnow = [['Readings ' + pin, '--text']];
-  PKT.forEach(([k, , cc, a], i) => { if (i < 3 && (sums[i] || k !== 'unchecked')) pnow.push([['in the list', 'not in it', 'older'][i] + ' ' + sums[i], a < 1 ? Charts.alpha(cc, Math.max(a, 0.7)) : cc, 'bar']); });
-  pnow.push(['· Bursts ' + onAir, '--dim'], ['did not decode ' + sums[3], '--bad', 'bar']);
+  PKT.forEach(([k, , cc, a], i) => { if (i < 3 && (sums[i] || (k !== 'unchecked' && !(sift && i)))) pnow.push([['in the list', 'not in it', 'older'][i] + ' ' + sums[i], a < 1 ? Charts.alpha(cc, Math.max(a, 0.7)) : cc, 'bar']); });
+  if (!sift) pnow.push(['· Bursts ' + onAir, '--dim'], ['did not decode ' + sums[3], '--bad', 'bar']);
   if (toldStatic) pnow.push(['static ' + sums[4], '--static', 'bar']);
   if (counted != null) {
     const w = c.clientWidth < 520 ? ' ' : ' reports ';
@@ -880,7 +896,7 @@ function renderPi() {
         lines: [{ pts: sys.map(p => [p[0], p[3]]), color: '--alert2', width: 1.4 }, { pts: sys.map(p => [p[0], loadPct(p[2])]), color: '--accent', fill: true }],
         refs: [{ v: 100, color: '--accent', label: 'every core busy' }] },
     ] },
-    { weight: 1, title: 'Readings', now: pnow,
+    { weight: 1, title: sift ? 'Readings, filtered' : 'Readings', now: pnow,
       axes: !lines20.some(p => p[1] != null && p[0] >= t0 && p[0] <= t1 + MIN) ? [] : [{ side: 'right', min: 0, max: Math.ceil(top20 / step20) * step20, step: step20, fmt: v => String(v), color: '--dim',
         title: 'lines: reports in ' + ROLL + ' min',
         lines: [{ pts: lines20.map(p => [p[0], p[2]]), color: '--warn', width: 1.7, edge: true }, { pts: lines20.map(p => [p[0], p[1]]), color: '--accent', width: 1.7, edge: true }] }],
@@ -924,9 +940,11 @@ function renderPi() {
   else if (p && p.throttledSinceBoot) notes.push('Throttled at some point since boot.');
   notes.push(sys.length < 3 ? 'The chart fills in a point a minute.' : 'A point a minute, the last day kept through restarts. Readings: ' + Math.round(bin / MIN) + ' min a bar.');
   // What the lines and the pink start from, while the stretch shown goes back further.
-  const from = Math.max(S.hist.countedSince || 0, 0);
-  if (from > t0 + bin) notes.push('Rain, level and static counted since ' + Charts.hhmm(from) + '.');
-  if (counted != null && !toldStatic && sums[3]) notes.push('Static is told only where the Pi hears 3 or more channels.');
+  const from = Math.max(since || 0, 0);
+  if (sift && sift.failed) notes.unshift('Could not count through the filters just now.');
+  else if (sift) notes.unshift('Filtered, with bursts that did not decode left out' + (from > t0 + bin ? '. Counted since ' + (Date.now() - from > 20 * 3600 * 1000 ? 'yesterday ' : '') + Charts.hhmm(from) + ', when the filters began' : '') + '.');
+  else if (from > t0 + bin) notes.push('Rain, level and static counted since ' + Charts.hhmm(from) + '.');
+  if (!sift && counted != null && !toldStatic && sums[3]) notes.push('Static is told only where the Pi hears 3 or more channels.');
   notes.push('Drag across the chart to zoom in, double-click to go back.');
   $('#pi-note').textContent = notes.join(' ');
 }

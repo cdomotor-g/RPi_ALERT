@@ -21,6 +21,7 @@
     return String(o).replace(/^Bureau of Meteorology$/i, 'Bureau').replace(/ (City|Regional|Shire) Council$/i, '').replace(/ Council$/i, '')
       .replace(/^Lockyer Valley$/, 'Lockyer V.').trim();
   }
+  window.shortOwner = shortOwner;
   // A frequency as its bar says it: three decimals at least.
   // The bar a way in is counted under: the same words here and in kindsSpots.
   const viaLabel = (p) => (p.how === 'direct' ? 'straight' : p.how === 'unknown' ? 'not known' : p.how === 'alert2' ? p.via.map(shortVia).join(' › ') + ' (A2)' : p.via[0]);
@@ -79,7 +80,8 @@
     }
     G.push({ name: 'Came through', bars: came.map(p => Object.assign({}, p, { tip: p.tip + ': ' + fmt(p.n) + ' readings, ' + pct(p.n) + (p.a2 ? '' : split(p)) })) });
     const m = d.more || {}, cp = { n: d.copies || 0, n2: d.copies2 || 0 }, rp = (m.rpn || 0) + (m.rpn2 || 0);
-    G.push({ name: 'Not new', bursts: true, bars: [
+    // Through the filter buttons, readings alone: a burst with nothing new in it, or nothing at all, has no owner or type to go by.
+    if (!d.filtered) G.push({ name: 'Not new', bursts: true, bars: [
       { label: 'repeats', n: cp.n, n2: cp.n2, c: 'color-mix(in srgb, var(--text) 55%, var(--panel))', tip: 'Bursts with nothing new in them, only readings heard a moment before (a station\'s repeat or a repeater\'s copy): ' + fmt(cp.n) + split(cp)
         + (rp ? '. All repeated readings, those beside a new one too: ' + fmt(rp) : '') + (m.since ? '. Counted since ' + when(m.since) : '') },
       { label: 'did not decode', n: d.failed || 0, c: '--bad', tip: 'Bursts heard that nothing came out of: ' + fmt(d.failed || 0) + (d.bursts ? ' of ' + fmt(d.bursts) + ' bursts' : '')
@@ -115,10 +117,10 @@
     if (!d) { plot.innerHTML = '<div class="kinds-empty dim">Counting…</div>'; return; }
     const what = K.what;
     const sub = document.getElementById('kinds-sub');
-    if (sub) sub.textContent = '— readings in ' + what + ', by owner, protocol, type, frequency and path';
+    if (sub) sub.textContent = '— readings in ' + what + (d.filtered ? ', filtered: ' + fmt(d.readings) + ' of ' + fmt(d.all.readings) : ', by owner, protocol, type, frequency and path');
     if (!d.readings && !d.copies && !d.failed) {
       plot.style.height = '120px';
-      plot.innerHTML = '<div class="kinds-empty dim">' + (d.from === 'minutes' ? 'Nothing heard in ' + escX(what) + ' yet.' + (d.since ? ' Counted since ' + when(d.since) + '.' : '') : 'Nothing heard in ' + escX(what) + '.') + '</div>';
+      plot.innerHTML = '<div class="kinds-empty dim">' + (d.filtered ? 'No reading in ' + escX(what) + ' gets through the filters.' : d.from === 'minutes' ? 'Nothing heard in ' + escX(what) + ' yet.' + (d.since ? ' Counted since ' + when(d.since) + '.' : '') : 'Nothing heard in ' + escX(what) + '.') + '</div>';
       if (note) note.textContent = '';
       return;
     }
@@ -200,11 +202,13 @@
       plot.innerHTML = '<svg width="' + W + '" height="' + Hp + '" font-family="' + escX(css('--font')) + '">' + s + '</svg>' + imgs;
     }
     if (note) {
-      note.textContent = 'Each reading group adds up to the same ' + fmt(d.readings) + ' readings, so one scale compares them all. Repeats and did not decode count bursts'
-        + (d.bursts ? ', out of ' + fmt(heardIn(d)) + ' bursts heard' : '') + '. Point at a bar for its count and share.'
+      note.textContent = 'Each reading group adds up to the same ' + fmt(d.readings) + ' readings, so one scale compares them all.' + (d.filtered ? ' Filtered: repeats and bursts that did not decode are left out, as they have no owner or type to go by.'
+          : ' Repeats and did not decode count bursts' + (d.bursts ? ', out of ' + fmt(heardIn(d)) + ' bursts heard' : '') + '.') + ' Point at a bar for its count and share.'
         + (d.guessed > 0 ? ' For ' + fmt(d.guessed) + ' of them, from before the base station kept the two apart by the hour, the purple share is an estimate.' : '')
-        + (d.from === 'hours' ? ' Counted in whole hours, readings and bursts both' + (d.start ? ' since ' + when(d.start) : '') + '.' : '')
-        + (d.since ? ' Readings and bursts both counted since ' + when(d.since) + ', when this count began.' : '');
+        + (d.from === 'hours' ? ' Counted in whole hours' + (d.filtered ? '' : ', readings and bursts both') + (d.start ? ' since ' + when(d.start) : '') + '.' : '')
+        + (d.est ? ' From before the filters began, so a station\'s rain, level and battery are shared out by its usual mix' + (d.filtered.once ? ', and repeats are still in it' : '') + '.' : '')
+        + (d.siftSince ? ' Counted since ' + when(d.siftSince) + ', when the filters began.' : '')
+        + (d.since && !d.filtered ? ' Readings and bursts both counted since ' + when(d.since) + ', when this count began.' : '');
     }
     if (typeof redrawTracks === 'function') redrawTracks();
   }
@@ -219,14 +223,18 @@
     if (fate === 'rep') one('Not new', 'repeats');
     else if (fate === 'bad') one('Not new', 'did not decode');
     else if (fate === 'ok') {
-      for (const w of burstWho(b)) {
+      // Only a reading the filter buttons let through has bars to go to.
+      const type = (k) => { const s = kindShort(k).s; return Sift.TYPES.includes(s) ? s : '?'; };
+      const through = (w) => Sift.pass(S.filter, { key: Sift.keyOf(w.logo, w.owner), type: type(w.kind), proto: w.protocol === 'alert2' ? 'alert2' : 'alert', listed: w.listed, plant: w.plant, again: w.again });
+      const who = burstWho(b).filter(through), ids = new Set(who.map(w => w.aid));
+      for (const w of who) {
         one('Owner', w.owner ? shortOwner(w.owner) : NO_OWNER, w.owner ? 'others' : null);
         one('Protocol', w.protocol === 'alert2' ? 'ALERT2' : 'ALERT');
         one('Type', kindShort(w.kind).s, '?');
       }
-      if (hz) one('Frequency (MHz)', freqText((hz / 1e6).toFixed(4)));
+      if (hz && who.length) one('Frequency (MHz)', freqText((hz / 1e6).toFixed(4)));
       for (const r of S.readings) {
-        if (r.burstT !== b.t || (b.key && r.receiverKey && r.receiverKey !== b.key)) continue;
+        if (r.burstT !== b.t || (b.key && r.receiverKey && r.receiverKey !== b.key) || !ids.has(String(r.alert_id))) continue;
         const p = r.via || { how: 'unknown', via: [] };
         one('Came through', viaLabel(p), 'others');
       }
@@ -250,7 +258,7 @@
   window.kindsNow = function () {
     // Every other tab shows the cards too, with nothing there to ask for the count.
     if (S.tab !== 'dash' && !document.hidden && Date.now() - K.at >= 30000) load();
-    const d = K.data;
+    const d = K.data && (K.data.all || K.data);      // whatever the filter buttons leave out below
     if (!d) return null;
     const m = d.more || {}, pr = (k) => (d.protocols.find(p => p.label === k) || { n: 0 }).n, now = K.live && tally(), was = K.base;
     const n = { heard: heardIn(d), undecoded: d.failed || 0, readings: d.readings || 0, alert: pr('alert'), alert2: pr('alert2'),
@@ -275,12 +283,14 @@
 
   async function load(force, poked) {
     const r = typeof timeRange === 'function' ? timeRange() : { t0: Date.now() - 30 * 60000, t1: Date.now(), zoomed: false };
-    const key = r.zoomed ? Math.round(r.t0) + '-' + Math.round(r.t1) : S.win;
+    const f = S.filter ? JSON.stringify(S.filter) : '', key = (r.zoomed ? Math.round(r.t0) + '-' + Math.round(r.t1) : S.win) + f;
+    if (K.busy && key !== K.asked) K.again = true;      // a button pressed while the last answer was on its way
     if (K.busy || (!force && key === K.key && Date.now() - K.at < 30000)) return;
-    K.busy = true;
+    K.busy = true; K.asked = key;
     try {
       const q = r.zoomed ? '?t0=' + Math.round(r.t0) + '&t1=' + Math.round(r.t1) : '?t0=' + Math.round(r.t0);
-      const d = await api('/api/heard/kinds' + q);
+      const sifted = f ? '&f=' + encodeURIComponent(f) : '';
+      const d = await api('/api/heard/kinds' + q + sifted);
       // Only a rise from a reading that just came in lights a bar: not the first
       // count, not a new window, and not the half-minute refresh after time away.
       K.up = poked && !document.hidden && K.data && key === K.key && Date.now() - K.at < 60000 ? rises(K.data, d) : null;
@@ -289,14 +299,14 @@
       K.live = d.now - d.t1 < 60000; K.base = tally();
       if (S.tab === 'dash') draw(); else { K.drawnW = 0; K.up = null; }
       if (typeof renderGrid === 'function') renderGrid();
-    } catch (_) {} finally { K.busy = false; }
+    } catch (_) {} finally { K.busy = false; if (K.again) { K.again = false; load(true); } }
   }
 
   // Drawn with the rest of the overview: fetched when the window moves, or every half minute.
   window.renderKinds = function () {
     if (S.tab !== 'dash') return;
     const r = typeof timeRange === 'function' ? timeRange() : null;
-    const key = r && r.zoomed ? Math.round(r.t0) + '-' + Math.round(r.t1) : S.win;
+    const key = (r && r.zoomed ? Math.round(r.t0) + '-' + Math.round(r.t1) : S.win) + (S.filter ? JSON.stringify(S.filter) : '');
     if (key !== K.key || Date.now() - K.at >= 30000) load(key !== K.key);
     else {
       const p = document.getElementById('kinds-plot'), size = p ? p.clientWidth : 0;

@@ -35,6 +35,7 @@ const { NEAR_KM } = require('../stations');
 const webpw = require('../web-password');
 const system = require('../system');
 const owners = require('../owners');
+const Sift = require('../../web/sift');
 const { isPrivateAddress } = require('../terminal');
 
 const STATIC = path.join(__dirname, '..', '..', 'web');
@@ -644,7 +645,10 @@ class WebServer {
     // The stations heard (lib/heard.js): the board, and one station's week.
     if (p === '/api/heard' && req.method === 'GET') return this.json(res, 200, a.heard ? a.heard.list() : { stations: [], expected: [] });
     // The readings heard in a stretch, counted by owner, protocol, type, frequency and path (the kinds card).
-    if (p === '/api/heard/kinds' && req.method === 'GET') return this.json(res, 200, a.heard ? a.heard.kinds(url.searchParams.get('t0'), url.searchParams.get('t1')) : { readings: 0 });
+    if (p === '/api/heard/kinds' && req.method === 'GET') return this.json(res, 200, a.heard ? a.heard.kinds(url.searchParams.get('t0'), url.searchParams.get('t1'), Sift.parse(url.searchParams.get('f'))) : { readings: 0 });
+    // For This Pi's filter buttons: the owners to offer, and the Readings chart's minutes through a filter.
+    if (p === '/api/heard/owners' && req.method === 'GET') return this.json(res, 200, { owners: a.heard ? a.heard.owners() : [] });
+    if (p === '/api/heard/minutes' && req.method === 'GET') return this.json(res, 200, a.heard ? a.heard.sift.minutes(Sift.parse(url.searchParams.get('f')), url.searchParams.get('since')) : { rows: [] });
     if (p === '/api/heard/station' && req.method === 'GET') {
       const st = a.heard ? a.heard.station(url.searchParams.get('key')) : null;
       return st ? this.json(res, 200, st) : this.json(res, 404, { error: 'not heard this week' });

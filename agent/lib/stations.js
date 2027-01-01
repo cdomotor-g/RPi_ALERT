@@ -63,14 +63,23 @@ function km(aLat, aLon, bLat, bLon) {
 }
 
 // The index's shape: an older one is fetched again at once.
-const INDEX_V = 4;
+const INDEX_V = 5;
 
 // Where Flood-Net keeps the SLS extract beside a stations.json URL.
 function slsUrlFor(url) {
   return /stations\.json(\?.*)?$/.test(url) ? url.replace(/stations\.json(\?.*)?$/, 'data/sls-locations.json') : null;
 }
 
-// stations.json → { v, byAid: { aid: [[stationIndex, kind], …] }, stations: [{ id, name, number, lat, lon, owner?, logo? }],
+// Pumping plant, not a flood gauge: a wet well or a pump set that reports over
+// the same radios, its level going up and down each time it pumps out. Known by
+// a pumped volume, or by its name, and only where the Bureau has given it no
+// number: a gauge at a pump station or a treatment works has one.
+function isPlant(st) {
+  if (String(st.station_number || '').trim()) return false;
+  return /^(pump|pumped|pit|unknown)\b/i.test(String(st.name || '').trim()) || (st.sensors || []).some(s => /pumped/i.test(String(s.type || '')));
+}
+
+// stations.json → { v, byAid: { aid: [[stationIndex, kind], …] }, stations: [{ id, name, number, lat, lon, owner?, logo?, plant? }],
 //   freqs: [[hz, [tx stationIndex…], [rx stationIndex…], [label…]]], a2: { alert2Id: stationIndex } }
 // `sls` is { bureauKey: owner } from the SLS (owners.slsOwners): who owns a
 // station, as Flood-Net's station card says it, and the file of that owner's
@@ -102,6 +111,7 @@ function buildIndex(doc, sls) {
     const row = { id: st.id, name: st.name || st.id, number: st.station_number || '', lat: st.lat ?? null, lon: st.lon ?? null };
     const own = owners.ownerOf(st, sls || null);
     if (own) { row.owner = own.owner; if (own.logo) row.logo = own.logo; }
+    if (isPlant(st)) row.plant = 1;
     stations.push(row);
     if (Number.isInteger(st.alert2_station_id) && st.alert2_station_id > 0 && a2[st.alert2_station_id] == null) a2[st.alert2_station_id] = idx;
     for (const [aid, k] of kinds) (byAid[aid] = byAid[aid] || []).push([idx, k]);
@@ -377,4 +387,4 @@ class Stations {
   }
 }
 
-module.exports = { slotNames, Stations, buildIndex, kindOf, km, NEAR_KM, slsUrlFor };
+module.exports = { slotNames, Stations, buildIndex, isPlant, kindOf, km, NEAR_KM, slsUrlFor };
